@@ -1,0 +1,539 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { saveAs } from 'file-saver';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  FileText,
+  FileUp,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import type { AppStage } from '../types/pdf';
+import { formatBytes } from '../utils/pageParser';
+import {
+  exportHtmlToPdfBlob,
+  generateSampleDocxBytes,
+  parseDocxToHtml,
+} from '../utils/wordToPdf';
+import { cn } from '../utils/cn';
+import { ProcessingView } from '../components/ProcessingView';
+
+export function WordToPdfPage() {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [stage, setStage] = useState<AppStage>('upload');
+
+  const [docInfo, setDocInfo] = useState<{
+    fileName: string;
+    baseName: string;
+    fileSize: number;
+    html: string;
+    wordCount: number;
+    warnings: string[];
+  } | null>(null);
+
+  const [pageSize, setPageSize] = useState<'a4' | 'letter'>('a4');
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>(
+    'portrait'
+  );
+  const [marginMm, setMarginMm] = useState<number>(16);
+
+  const [isLoading, setIsLoading] = useState(false);
+  const [isGeneratingSample, setIsGeneratingSample] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [progress, setProgress] = useState(0);
+  const [statusText, setStatusText] = useState('');
+  const [pdfResult, setPdfResult] = useState<{
+    name: string;
+    blob: Blob;
+  } | null>(null);
+
+  const loadDocxBuffer = useCallback(
+    async (buffer: ArrayBuffer, fileName: string, fileSize: number) => {
+      setErrorMessage(null);
+      setIsLoading(true);
+      try {
+        const parsed = await parseDocxToHtml(buffer);
+        const baseName = fileName.replace(/\.docx$/i, '') || 'Tai_lieu';
+        setDocInfo({
+          fileName,
+          baseName,
+          fileSize,
+          html: parsed.html,
+          wordCount: parsed.wordCount,
+          warnings: parsed.warnings,
+        });
+        setPdfResult(null);
+        setStage('workspace');
+      } catch (err) {
+        console.error('Word parse error:', err);
+        setErrorMessage(
+          'Không thể đọc tệp .DOCX này. Vui lòng kiểm tra tệp có bị hỏng hoặc đặt mật khẩu hay không.'
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleFileSelected = useCallback(
+    async (file: File) => {
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
+        setErrorMessage(
+          'Định dạng .DOC cũ chưa được hỗ trợ trực tiếp trên trình duyệt. Vui lòng lưu lại dưới dạng .DOCX.'
+        );
+        return;
+      }
+      if (!lower.endsWith('.docx')) {
+        setErrorMessage('Vui lòng chọn tệp Microsoft Word có đuôi .DOCX.');
+        return;
+      }
+      const buffer = await file.arrayBuffer();
+      await loadDocxBuffer(buffer, file.name, file.size);
+    },
+    [loadDocxBuffer]
+  );
+
+  useEffect(() => {
+    if (stage !== 'upload') return;
+    let depth = 0;
+    const onEnter = (e: DragEvent) => {
+      e.preventDefault();
+      depth += 1;
+      setIsDragging(true);
+    };
+    const onOver = (e: DragEvent) => e.preventDefault();
+    const onLeave = (e: DragEvent) => {
+      e.preventDefault();
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setIsDragging(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      e.preventDefault();
+      depth = 0;
+      setIsDragging(false);
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleFileSelected(f);
+    };
+    window.addEventListener('dragenter', onEnter);
+    window.addEventListener('dragover', onOver);
+    window.addEventListener('dragleave', onLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onEnter);
+      window.removeEventListener('dragover', onOver);
+      window.removeEventListener('dragleave', onLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [stage, handleFileSelected]);
+
+  const handleLoadSample = async () => {
+    setErrorMessage(null);
+    setIsGeneratingSample(true);
+    try {
+      const sample = await generateSampleDocxBytes();
+      const buffer = sample.bytes.buffer.slice(
+        sample.bytes.byteOffset,
+        sample.bytes.byteOffset + sample.bytes.byteLength
+      ) as ArrayBuffer;
+      await loadDocxBuffer(buffer, sample.fileName, sample.bytes.byteLength);
+    } catch (err) {
+      console.error('Sample DOCX error:', err);
+      setErrorMessage('Không thể tạo file Word mẫu.');
+    } finally {
+      setIsGeneratingSample(false);
+    }
+  };
+
+  const handleConvertToPdf = async () => {
+    if (!docInfo) return;
+    setStage('processing');
+    setProgress(10);
+    setStatusText('Đang chuẩn bị chuyển đổi Word sang PDF...');
+    try {
+      const blob = await exportHtmlToPdfBlob(
+        docInfo.html,
+        { pageSize, orientation, marginMm },
+        (pct, text) => {
+          setProgress(pct);
+          setStatusText(text);
+        }
+      );
+      setPdfResult({
+        name: `${docInfo.baseName}.pdf`,
+        blob,
+      });
+      setStage('done');
+    } catch (err) {
+      console.error('Word to PDF export error:', err);
+      setErrorMessage('Đã xảy ra lỗi khi xuất file PDF từ tài liệu Word.');
+      setStage('workspace');
+    }
+  };
+
+  const handleReset = () => {
+    setDocInfo(null);
+    setPdfResult(null);
+    setErrorMessage(null);
+    setStage('upload');
+  };
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleFileSelected(f);
+          e.target.value = '';
+        }}
+      />
+
+      <AnimatePresence mode="wait">
+        {stage === 'upload' && (
+          <motion.section
+            key="w2p-upload"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="bg-dot-pattern relative flex min-h-[calc(100vh-4rem)] flex-col items-center justify-center px-4 py-12"
+          >
+            <div className="mx-auto flex w-full max-w-3xl flex-col items-center text-center">
+              <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-rose-200/80 bg-white/90 px-3.5 py-1 text-xs font-semibold text-[#E5322D] shadow-xs">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Chuyển đổi .DOCX chuẩn bố cục • Hỗ trợ tiếng Việt</span>
+              </div>
+
+              <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
+                Chuyển Word sang{' '}
+                <span className="bg-gradient-to-r from-[#E5322D] to-[#F43F5E] bg-clip-text text-transparent">
+                  file PDF
+                </span>
+              </h1>
+
+              <p className="mt-4 max-w-2xl text-base text-slate-600 sm:text-lg">
+                Xem trước tài liệu Microsoft Word (.docx) với định dạng sạch sẽ,
+                tùy chỉnh khổ giấy và xuất ra file PDF chuyên nghiệp.
+              </p>
+
+              <motion.div
+                animate={{ scale: isDragging ? 1.02 : 1 }}
+                className={cn(
+                  'mt-9 w-full rounded-3xl border-2 border-dashed bg-white/95 p-8 shadow-lg sm:p-11',
+                  isDragging
+                    ? 'border-[#E5322D] bg-rose-50/70'
+                    : 'border-slate-300'
+                )}
+              >
+                <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                  {isLoading || isGeneratingSample ? (
+                    <Loader2 className="h-7 w-7 animate-spin" />
+                  ) : (
+                    <FileUp className="h-7 w-7" />
+                  )}
+                </div>
+
+                <motion.button
+                  type="button"
+                  disabled={isLoading || isGeneratingSample}
+                  whileHover={{ y: -2, scale: 1.015 }}
+                  whileTap={{ scale: 0.985 }}
+                  onClick={() => inputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center justify-center gap-2.5 rounded-2xl bg-[#E5322D] px-8 py-4 text-base font-bold text-white shadow-[0_14px_30px_-8px_rgba(229,50,45,0.55)] hover:bg-[#d32823] disabled:opacity-60"
+                >
+                  <FileUp className="h-5 w-5" />
+                  <span>Chọn tệp Word (.docx)</span>
+                </motion.button>
+
+                <p className="mt-3 text-sm text-slate-500">
+                  Hoặc kéo thả tệp .DOCX vào khung này
+                </p>
+
+                <button
+                  type="button"
+                  disabled={isLoading || isGeneratingSample}
+                  onClick={handleLoadSample}
+                  className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-[#E5322D]"
+                >
+                  <Sparkles className="h-4 w-4 text-[#E5322D]" />
+                  <span>Dùng thử với file Word mẫu (.docx)</span>
+                </button>
+
+                {errorMessage && (
+                  <div className="mx-auto mt-5 flex max-w-lg items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-sm text-rose-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E5322D]" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+              </motion.div>
+            </div>
+          </motion.section>
+        )}
+
+        {stage === 'workspace' && docInfo && (
+          <motion.div
+            key="w2p-workspace"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="flex min-h-[calc(100vh-4rem)] flex-col lg:flex-row"
+          >
+            {/* Left 70% Rendered Word Paper Preview */}
+            <div className="flex w-full flex-col bg-slate-100/80 lg:w-[70%]">
+              <div className="sticky top-16 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-md sm:px-6">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
+                    <FileText className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {docInfo.fileName}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {docInfo.wordCount} từ • {formatBytes(docInfo.fileSize)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => inputRef.current?.click()}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-rose-200 hover:text-[#E5322D]"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Đổi file Word khác</span>
+                </button>
+              </div>
+
+              <div className="flex-1 p-4 sm:p-8">
+                <div
+                  style={{ padding: `${Math.max(18, marginMm * 1.5)}px` }}
+                  className={cn(
+                    'mx-auto min-h-[640px] rounded-2xl border border-slate-200/90 bg-white shadow-md transition-all',
+                    orientation === 'landscape' ? 'max-w-4xl' : 'max-w-3xl'
+                  )}
+                >
+                  <div
+                    className="space-y-3 text-sm leading-relaxed text-slate-700 [&_h1]:mb-4 [&_h1]:text-2xl [&_h1]:font-extrabold [&_h1]:text-slate-900 [&_h2]:mt-5 [&_h2]:mb-2.5 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 [&_p]:mb-2.5 [&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-slate-300 [&_td]:px-3 [&_td]:py-2 [&_th]:border [&_th]:border-slate-300 [&_th]:bg-slate-50 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_th]:font-bold [&_ul]:ml-5 [&_ul]:list-disc"
+                    dangerouslySetInnerHTML={{ __html: docInfo.html }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right 30% PDF Page Layout Sidebar */}
+            <aside className="flex w-full shrink-0 flex-col border-t border-slate-200/80 bg-white lg:sticky lg:top-16 lg:h-[calc(100vh-4rem)] lg:w-[30%] lg:min-w-[330px] lg:max-w-[430px] lg:border-t-0 lg:border-l">
+              <div className="border-b border-slate-200/80 p-5">
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Cấu hình xuất PDF
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Tùy chỉnh khổ giấy và lề trước khi xuất
+                </p>
+              </div>
+
+              <div className="custom-scrollbar flex-1 space-y-5 overflow-y-auto p-5">
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Khổ giấy
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'a4' as const, label: 'Khổ A4' },
+                      { id: 'letter' as const, label: 'Khổ Letter' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPageSize(opt.id)}
+                        className={cn(
+                          'cursor-pointer rounded-xl border py-2.5 text-xs font-bold transition-all',
+                          pageSize === opt.id
+                            ? 'border-[#E5322D] bg-rose-50 text-[#E5322D]'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Hướng trang
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'portrait' as const, label: 'Dọc (Portrait)' },
+                      { id: 'landscape' as const, label: 'Ngang (Landscape)' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setOrientation(opt.id)}
+                        className={cn(
+                          'cursor-pointer rounded-xl border py-2.5 text-xs font-bold transition-all',
+                          orientation === opt.id
+                            ? 'border-[#E5322D] bg-rose-50 text-[#E5322D]'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Lề trang
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { mm: 10, label: 'Nhỏ (10mm)' },
+                      { mm: 16, label: 'Chuẩn (16mm)' },
+                      { mm: 24, label: 'Rộng (24mm)' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.mm}
+                        type="button"
+                        onClick={() => setMarginMm(opt.mm)}
+                        className={cn(
+                          'cursor-pointer rounded-xl border py-2.5 text-xs font-bold transition-all',
+                          marginMm === opt.mm
+                            ? 'border-[#E5322D] bg-rose-50 text-[#E5322D]'
+                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200/80 bg-white p-4">
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -1, scale: 1.01 }}
+                  whileTap={{ scale: 0.99 }}
+                  onClick={handleConvertToPdf}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl bg-[#E5322D] px-5 py-3.5 text-white shadow-[0_12px_28px_-8px_rgba(229,50,45,0.55)] hover:bg-[#d32823]"
+                >
+                  <span className="flex items-center gap-2 text-base font-bold">
+                    <span>Chuyển sang PDF</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </span>
+                  <span className="rounded-xl bg-white/20 px-2.5 py-1 text-xs font-bold">
+                    {pageSize.toUpperCase()}
+                  </span>
+                </motion.button>
+              </div>
+            </aside>
+          </motion.div>
+        )}
+
+        {stage === 'processing' && docInfo && (
+          <motion.div
+            key="w2p-processing"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <ProcessingView
+              progress={progress}
+              statusText={statusText}
+              fileName={docInfo.fileName}
+            />
+          </motion.div>
+        )}
+
+        {stage === 'done' && pdfResult && (
+          <motion.div
+            key="w2p-done"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="bg-dot-pattern flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-12"
+          >
+            <div className="w-full max-w-xl rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-[0_24px_60px_-15px_rgba(15,23,42,0.1)] sm:p-10">
+              <motion.div
+                initial={{ scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 20 }}
+                className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-emerald-500 ring-8 ring-emerald-50/70"
+              >
+                <CheckCircle2 className="h-11 w-11 stroke-[2.2]" />
+              </motion.div>
+
+              <h1 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                Chuyển Word sang PDF thành công!
+              </h1>
+              <p className="mt-2 text-sm text-slate-600">
+                Dung lượng tệp PDF: <strong>{formatBytes(pdfResult.blob.size)}</strong>
+              </p>
+
+              <div className="mt-6 flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-4 text-left">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-[#E5322D]">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-bold text-slate-900">
+                    {pdfResult.name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Khổ {pageSize.toUpperCase()} •{' '}
+                    {orientation === 'portrait' ? 'Dọc' : 'Ngang'}
+                  </p>
+                </div>
+              </div>
+
+              <motion.button
+                type="button"
+                whileHover={{ y: -2, scale: 1.015 }}
+                whileTap={{ scale: 0.985 }}
+                onClick={() => saveAs(pdfResult.blob, pdfResult.name)}
+                className="mt-6 inline-flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl bg-[#E5322D] px-8 py-4 text-base font-bold text-white shadow-[0_14px_30px_-8px_rgba(229,50,45,0.5)] hover:bg-[#d32823]"
+              >
+                <Download className="h-5 w-5" />
+                <span>Tải xuống {pdfResult.name}</span>
+              </motion.button>
+
+              <div className="mt-6 flex flex-col-reverse items-center justify-between gap-3 border-t border-slate-100 pt-6 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => setStage('workspace')}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  <span>Quay lại chỉnh sửa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 sm:w-auto"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  <span>Chuyển tệp Word khác</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
