@@ -7,6 +7,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
+import {
+  ADMIN_ALIAS_EMAIL,
+  isSupabaseConfigured,
+  supabase,
+} from '../lib/supabase';
 import { useSystemConfig } from './SystemConfigContext';
 import type {
   AccountModalTab,
@@ -15,6 +21,7 @@ import type {
   RoleLimits,
   UserAccount,
   UserRole,
+  UserStatus,
 } from '../types/auth';
 
 const USERS_STORAGE_KEY = 'pdfviet_users_v2';
@@ -36,6 +43,7 @@ function createInitialUsers(): UserAccount[] {
       name: 'Quản trị viên',
       email: 'admin',
       password: 'Admin@123',
+      provider: 'email',
       role: 'admin',
       status: 'active',
       createdAt: '2026-01-10T08:00:00.000Z',
@@ -82,6 +90,56 @@ function loadGuestUsage(): Record<string, number> {
   }
 }
 
+interface SupabaseProfileRow {
+  id: string;
+  name: string;
+  email: string;
+  avatar_url?: string | null;
+  role: 'member' | 'admin';
+  status: UserStatus;
+  created_at: string;
+  total_uses: number;
+  daily_uses: Record<string, number> | null;
+}
+
+function mapSupabaseProfile(row: SupabaseProfileRow): UserAccount {
+  return {
+    id: row.id,
+    name: row.name || 'Thành viên',
+    email: row.email,
+    avatarUrl: row.avatar_url ?? null,
+    role: row.role === 'admin' ? 'admin' : 'member',
+    status: row.status === 'locked' ? 'locked' : 'active',
+    createdAt: row.created_at,
+    totalUses: Number(row.total_uses) || 0,
+    dailyUses:
+      row.daily_uses && typeof row.daily_uses === 'object' ? row.daily_uses : {},
+  };
+}
+
+function fallbackAccountFromAuthUser(authUser: SupabaseAuthUser): UserAccount {
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const provider =
+    authUser.app_metadata?.provider === 'google' ? 'google' : 'email';
+  return {
+    id: authUser.id,
+    name:
+      (meta.full_name as string) ||
+      (meta.name as string) ||
+      authUser.email?.split('@')[0] ||
+      'Thành viên',
+    email: authUser.email ?? '',
+    avatarUrl:
+      (meta.avatar_url as string) || (meta.picture as string) || null,
+    provider,
+    role: 'member',
+    status: 'active',
+    createdAt: authUser.created_at ?? new Date().toISOString(),
+    totalUses: 0,
+    dailyUses: {},
+  };
+}
+
 export interface AuthActionResult {
   ok: boolean;
   message?: string;
@@ -98,19 +156,30 @@ interface AuthContextValue {
   users: UserAccount[];
   currentUser: UserAccount | null;
   role: UserRole;
+  isCloudAuth: boolean;
+  isPasswordRecovery: boolean;
   todayKey: string;
   dailyUsed: number;
   dailyLimit: number | null;
   remainingDailyUses: number | null;
   activeLimits: RoleLimits;
-  // Auth actions
-  login: (email: string, password: string) => AuthActionResult;
-  register: (name: string, email: string, password: string) => AuthActionResult;
-  logout: () => void;
-  requestPasswordReset: (email: string) => AuthActionResult;
+  // Auth actions (async to support Supabase Cloud + Local Fallback)
+  login: (email: string, password: string) => Promise<AuthActionResult>;
+  loginWithGoogle: () => Promise<AuthActionResult>;
+  register: (
+    name: string,
+    email: string,
+    password: string
+  ) => Promise<AuthActionResult>;
+  logout: () => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<AuthActionResult>;
+  updatePassword: (newPassword: string) => Promise<AuthActionResult>;
   // Admin user management
-  updateUserRole: (userId: string, newRole: 'member' | 'admin') => AuthActionResult;
-  toggleUserLock: (userId: string) => AuthActionResult;
+  updateUserRole: (
+    userId: string,
+    newRole: 'member' | 'admin'
+  ) => Promise<AuthActionResult>;
+  toggleUserLock: (userId: string) => Promise<AuthActionResult>;
   // Usage tracking
   consumeUsage: () => void;
   // Auth Modal
@@ -135,12 +204,31 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const { config } = useSystemConfig();
+  const { config, refreshCloudLogs } = useSystemConfig();
+  const isCloudAuth = isSupabaseConfigured && Boolean(supabase);
 
-  const [users, setUsers] = useState<UserAccount[]>(loadUsersFromStorage);
-  const [sessionUserId, setSessionUserId] = useState<string | null>(
+  // Local mode states
+  const [localUsers, setLocalUsers] = useState<UserAccount[]>(
+    loadUsersFromStorage
+  );
+  const [localSessionUserId, setLocalSessionUserId] = useState<string | null>(
     loadSessionUserId
   );
+
+  // Cloud mode states
+  const [cloudUser, setCloudUser] = useState<UserAccount | null>(null);
+  const [cloudUsers, setCloudUsers] = useState<UserAccount[]>([]);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    try {
+      return (
+        window.location.hash.includes('type=recovery') ||
+        window.location.search.includes('type=recovery')
+      );
+    } catch {
+      return false;
+    }
+  });
+
   const [guestUsage, setGuestUsage] =
     useState<Record<string, number>>(loadGuestUsage);
 
@@ -156,24 +244,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [limitAlert, setLimitAlert] = useState<LimitViolation | null>(null);
 
   useEffect(() => {
+    if (isCloudAuth) return;
     try {
-      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(users));
+      localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(localUsers));
     } catch {
       // ignore
     }
-  }, [users]);
+  }, [localUsers, isCloudAuth]);
 
   useEffect(() => {
+    if (isCloudAuth) return;
     try {
-      if (sessionUserId) {
-        localStorage.setItem(SESSION_STORAGE_KEY, sessionUserId);
+      if (localSessionUserId) {
+        localStorage.setItem(SESSION_STORAGE_KEY, localSessionUserId);
       } else {
         localStorage.removeItem(SESSION_STORAGE_KEY);
       }
     } catch {
       // ignore
     }
-  }, [sessionUserId]);
+  }, [localSessionUserId, isCloudAuth]);
 
   useEffect(() => {
     try {
@@ -183,19 +273,118 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [guestUsage]);
 
+  const loadCloudProfileAndRoster = useCallback(
+    async (authUser: SupabaseAuthUser) => {
+      if (!supabase) return;
+      const client = supabase;
+
+      let { data: profileRow } = await client
+        .from('profiles')
+        .select('*')
+        .eq('id', authUser.id)
+        .maybeSingle();
+
+      // Brief retry in case handle_new_user trigger finished just milliseconds later
+      if (!profileRow) {
+        await new Promise((r) => setTimeout(r, 350));
+        const retry = await client
+          .from('profiles')
+          .select('*')
+          .eq('id', authUser.id)
+          .maybeSingle();
+        profileRow = retry.data;
+      }
+
+      const mapped = profileRow
+        ? mapSupabaseProfile(profileRow as SupabaseProfileRow)
+        : fallbackAccountFromAuthUser(authUser);
+
+      if (mapped.status === 'locked') {
+        await client.auth.signOut();
+        setCloudUser(null);
+        setCloudUsers([]);
+        setLimitAlert({
+          reason: 'member-only',
+          title: 'Tài khoản đang bị tạm khóa',
+          message:
+            'Tài khoản này đã bị Quản trị viên tạm khóa. Vui lòng liên hệ hỗ trợ.',
+          showAuthCta: false,
+        });
+        return;
+      }
+
+      const metaProvider =
+        authUser.app_metadata?.provider === 'google' ? 'google' : 'email';
+      setCloudUser({ ...mapped, provider: metaProvider });
+
+      if (mapped.role === 'admin') {
+        const { data: allRows } = await client
+          .from('profiles')
+          .select('*')
+          .order('created_at', { ascending: false });
+        if (Array.isArray(allRows)) {
+          setCloudUsers(
+            allRows.map((r) => mapSupabaseProfile(r as SupabaseProfileRow))
+          );
+        }
+        await refreshCloudLogs();
+      } else {
+        setCloudUsers([mapped]);
+        await refreshCloudLogs();
+      }
+    },
+    [refreshCloudLogs]
+  );
+
+  // Supabase Auth session & OAuth callback listener
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    let mounted = true;
+
+    (async () => {
+      const { data } = await client.auth.getSession();
+      if (mounted && data.session?.user) {
+        await loadCloudProfileAndRoster(data.session.user);
+      }
+    })();
+
+    const { data: sub } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
+      if (event === 'SIGNED_OUT') {
+        setCloudUser(null);
+        setCloudUsers([]);
+        setIsPasswordRecovery(false);
+        return;
+      }
+      if (session?.user) {
+        void loadCloudProfileAndRoster(session.user);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [loadCloudProfileAndRoster]);
+
+  const users = isCloudAuth ? cloudUsers : localUsers;
+
   const currentUser = useMemo(() => {
-    if (!sessionUserId) return null;
-    const found = users.find((u) => u.id === sessionUserId);
+    if (isCloudAuth) return cloudUser;
+    if (!localSessionUserId) return null;
+    const found = localUsers.find((u) => u.id === localSessionUserId);
     if (!found || found.status === 'locked') return null;
     return found;
-  }, [sessionUserId, users]);
+  }, [isCloudAuth, cloudUser, localSessionUserId, localUsers]);
 
-  // If current session user was locked, clear session cleanly
   useEffect(() => {
-    if (sessionUserId && !currentUser) {
-      setSessionUserId(null);
+    if (!isCloudAuth && localSessionUserId && !currentUser) {
+      setLocalSessionUserId(null);
     }
-  }, [sessionUserId, currentUser]);
+  }, [isCloudAuth, localSessionUserId, currentUser]);
 
   const role: UserRole = currentUser ? currentUser.role : 'guest';
   const todayKey = getLocalTodayKey();
@@ -221,15 +410,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [dailyLimit, dailyUsed]);
 
   const login = useCallback(
-    (email: string, password: string): AuthActionResult => {
-      const normalized = email.trim().toLowerCase();
-      if (!normalized || !password) {
+    async (identifier: string, password: string): Promise<AuthActionResult> => {
+      const cleanInput = identifier.trim();
+      if (!cleanInput || !password) {
         return {
           ok: false,
-          message: 'Vui lòng nhập đầy đủ Email và Mật khẩu.',
+          message: 'Vui lòng nhập đầy đủ Tài khoản/Email và Mật khẩu.',
         };
       }
-      const user = users.find((u) => u.email.toLowerCase() === normalized);
+
+      if (isCloudAuth && supabase) {
+        const targetEmail =
+          cleanInput.toLowerCase() === 'admin'
+            ? ADMIN_ALIAS_EMAIL
+            : cleanInput.toLowerCase();
+
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: targetEmail,
+          password,
+        });
+
+        if (error || !data.user) {
+          return {
+            ok: false,
+            message:
+              'Tài khoản/Email hoặc mật khẩu không chính xác. Vui lòng thử lại.',
+          };
+        }
+
+        await loadCloudProfileAndRoster(data.user);
+        setAuthModalOpen(false);
+        setAuthModalReason(null);
+        return { ok: true };
+      }
+
+      // Local fallback mode
+      const normalized = cleanInput.toLowerCase();
+      const user = localUsers.find((u) => u.email.toLowerCase() === normalized);
       if (!user || user.password !== password) {
         return {
           ok: false,
@@ -248,16 +465,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // ignore
       }
-      setSessionUserId(user.id);
+      setLocalSessionUserId(user.id);
       setAuthModalOpen(false);
       setAuthModalReason(null);
       return { ok: true };
     },
-    [users]
+    [isCloudAuth, localUsers, loadCloudProfileAndRoster]
   );
 
+  const loginWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
+    if (!isCloudAuth || !supabase) {
+      return {
+        ok: false,
+        message:
+          'Đăng nhập bằng Google cần kết nối Supabase OAuth. Hãy điền VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY theo hướng dẫn trong tệp SUPABASE_SETUP.md.',
+      };
+    }
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin,
+      },
+    });
+
+    if (error) {
+      return {
+        ok: false,
+        message: `Không thể kết nối Google Sign-In: ${error.message}`,
+      };
+    }
+
+    return { ok: true };
+  }, [isCloudAuth]);
+
   const register = useCallback(
-    (name: string, email: string, password: string): AuthActionResult => {
+    async (
+      name: string,
+      email: string,
+      password: string
+    ): Promise<AuthActionResult> => {
       const cleanName = name.trim();
       const normalizedEmail = email.trim().toLowerCase();
       if (!cleanName || cleanName.length < 2) {
@@ -278,7 +525,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           message: 'Mật khẩu phải có ít nhất 6 ký tự.',
         };
       }
-      const duplicate = users.some(
+
+      if (isCloudAuth && supabase) {
+        const { data, error } = await supabase.auth.signUp({
+          email: normalizedEmail,
+          password,
+          options: {
+            data: { full_name: cleanName },
+            emailRedirectTo: window.location.origin,
+          },
+        });
+
+        if (error) {
+          const msg = error.message.toLowerCase();
+          if (msg.includes('already') || msg.includes('registered')) {
+            return {
+              ok: false,
+              message: 'Email này đã được đăng ký. Vui lòng đăng nhập.',
+            };
+          }
+          return {
+            ok: false,
+            message: `Không thể tạo tài khoản: ${error.message}`,
+          };
+        }
+
+        if (data.session?.user) {
+          await loadCloudProfileAndRoster(data.session.user);
+          setAuthModalOpen(false);
+          setAuthModalReason(null);
+          return { ok: true };
+        }
+
+        return {
+          ok: true,
+          message: `Đăng ký thành công! Vui lòng mở hộp thư ${normalizedEmail} để bấm link xác nhận trước khi đăng nhập.`,
+        };
+      }
+
+      // Local fallback mode
+      const duplicate = localUsers.some(
         (u) => u.email.toLowerCase() === normalizedEmail
       );
       if (duplicate) {
@@ -293,6 +579,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         name: cleanName,
         email: normalizedEmail,
         password,
+        provider: 'email',
         role: 'member',
         status: 'active',
         createdAt: new Date().toISOString(),
@@ -300,7 +587,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         dailyUses: {},
       };
 
-      setUsers((prev) => {
+      setLocalUsers((prev) => {
         const next = [newUser, ...prev];
         try {
           localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(next));
@@ -314,26 +601,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch {
         // ignore
       }
-      setSessionUserId(newUser.id);
+      setLocalSessionUserId(newUser.id);
       setAuthModalOpen(false);
       setAuthModalReason(null);
       return { ok: true };
     },
-    [users]
+    [isCloudAuth, localUsers, loadCloudProfileAndRoster]
   );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    setAccountModalOpen(false);
+    if (isCloudAuth && supabase) {
+      await supabase.auth.signOut();
+      setCloudUser(null);
+      setCloudUsers([]);
+      return;
+    }
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch {
       // ignore
     }
-    setSessionUserId(null);
-    setAccountModalOpen(false);
-  }, []);
+    setLocalSessionUserId(null);
+  }, [isCloudAuth]);
 
   const requestPasswordReset = useCallback(
-    (email: string): AuthActionResult => {
+    async (email: string): Promise<AuthActionResult> => {
       const normalized = email.trim().toLowerCase();
       if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
         return {
@@ -341,46 +634,136 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           message: 'Vui lòng nhập địa chỉ Email hợp lệ.',
         };
       }
-      const exists = users.some((u) => u.email.toLowerCase() === normalized);
-      if (!exists) {
+
+      if (isCloudAuth && supabase) {
+        const { error } = await supabase.auth.resetPasswordForEmail(normalized, {
+          redirectTo: `${window.location.origin}/dat-lai-mat-khau`,
+        });
+
+        if (error) {
+          return {
+            ok: false,
+            message: `Không thể gửi email khôi phục: ${error.message}`,
+          };
+        }
+
         return {
-          ok: false,
-          message: 'Không tìm thấy tài khoản nào gắn với Email này.',
+          ok: true,
+          message: `Đã gửi liên kết đặt lại mật khẩu tới ${normalized}. Hãy kiểm tra hộp thư đến (và mục Thư rác/Spam) rồi bấm vào liên kết để tạo mật khẩu mới.`,
         };
       }
+
       return {
-        ok: true,
-        message: `Đã gửi hướng dẫn khôi phục mật khẩu tới ${normalized}. (Chế độ trình diễn nội bộ: hãy liên hệ Admin hoặc tạo tài khoản mới nếu cần).`,
+        ok: false,
+        message:
+          'Gửi email đặt lại mật khẩu thật yêu cầu kết nối Supabase Auth (biến môi trường VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY trong SUPABASE_SETUP.md). Nếu bạn dùng tài khoản Admin cục bộ mặc định: tài khoản "admin", mật khẩu "Admin@123".',
       };
     },
-    [users]
+    [isCloudAuth]
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<AuthActionResult> => {
+      if (newPassword.length < 6) {
+        return {
+          ok: false,
+          message: 'Mật khẩu mới phải có ít nhất 6 ký tự.',
+        };
+      }
+
+      if (!isCloudAuth || !supabase) {
+        return {
+          ok: false,
+          message: 'Tính năng đặt lại mật khẩu qua Email chỉ hoạt động khi đã kết nối Supabase.',
+        };
+      }
+
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+
+      if (error) {
+        return {
+          ok: false,
+          message: `Không thể cập nhật mật khẩu: ${error.message}`,
+        };
+      }
+
+      setIsPasswordRecovery(false);
+      return {
+        ok: true,
+        message: 'Đã đặt lại mật khẩu mới thành công!',
+      };
+    },
+    [isCloudAuth]
   );
 
   const updateUserRole = useCallback(
-    (userId: string, newRole: 'member' | 'admin'): AuthActionResult => {
+    async (
+      userId: string,
+      newRole: 'member' | 'admin'
+    ): Promise<AuthActionResult> => {
       if (currentUser && userId === currentUser.id && newRole !== 'admin') {
         return {
           ok: false,
-          message: 'Không thể tự hạ quyền tài khoản Quản trị viên đang đăng nhập.',
+          message:
+            'Không thể tự hạ quyền tài khoản Quản trị viên đang đăng nhập.',
         };
       }
-      setUsers((prev) =>
+
+      if (isCloudAuth && supabase) {
+        const { error } = await supabase
+          .from('profiles')
+          .update({ role: newRole })
+          .eq('id', userId);
+        if (error) {
+          return { ok: false, message: error.message };
+        }
+        setCloudUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
+        );
+        return { ok: true };
+      }
+
+      setLocalUsers((prev) =>
         prev.map((u) => (u.id === userId ? { ...u, role: newRole } : u))
       );
       return { ok: true };
     },
-    [currentUser]
+    [currentUser, isCloudAuth]
   );
 
   const toggleUserLock = useCallback(
-    (userId: string): AuthActionResult => {
+    async (userId: string): Promise<AuthActionResult> => {
       if (currentUser && userId === currentUser.id) {
         return {
           ok: false,
-          message: 'Không thể tự khóa tài khoản Quản trị viên đang đăng nhập.',
+          message:
+            'Không thể tự khóa tài khoản Quản trị viên đang đăng nhập.',
         };
       }
-      setUsers((prev) =>
+
+      if (isCloudAuth && supabase) {
+        const target = cloudUsers.find((u) => u.id === userId);
+        if (!target) {
+          return { ok: false, message: 'Không tìm thấy người dùng.' };
+        }
+        const nextStatus: UserStatus =
+          target.status === 'active' ? 'locked' : 'active';
+        const { error } = await supabase
+          .from('profiles')
+          .update({ status: nextStatus })
+          .eq('id', userId);
+        if (error) {
+          return { ok: false, message: error.message };
+        }
+        setCloudUsers((prev) =>
+          prev.map((u) => (u.id === userId ? { ...u, status: nextStatus } : u))
+        );
+        return { ok: true };
+      }
+
+      setLocalUsers((prev) =>
         prev.map((u) =>
           u.id === userId
             ? { ...u, status: u.status === 'active' ? 'locked' : 'active' }
@@ -389,22 +772,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return { ok: true };
     },
-    [currentUser]
+    [currentUser, isCloudAuth, cloudUsers]
   );
 
   const consumeUsage = useCallback(() => {
     const key = getLocalTodayKey();
     if (currentUser) {
-      setUsers((prev) =>
+      const nextTotal = currentUser.totalUses + 1;
+      const nextDaily = {
+        ...currentUser.dailyUses,
+        [key]: (currentUser.dailyUses[key] ?? 0) + 1,
+      };
+
+      if (isCloudAuth && supabase) {
+        setCloudUser((prev) =>
+          prev
+            ? { ...prev, totalUses: nextTotal, dailyUses: nextDaily }
+            : prev
+        );
+        setCloudUsers((prev) =>
+          prev.map((u) =>
+            u.id === currentUser.id
+              ? { ...u, totalUses: nextTotal, dailyUses: nextDaily }
+              : u
+          )
+        );
+        void supabase
+          .from('profiles')
+          .update({ total_uses: nextTotal, daily_uses: nextDaily })
+          .eq('id', currentUser.id);
+        return;
+      }
+
+      setLocalUsers((prev) =>
         prev.map((u) =>
           u.id === currentUser.id
             ? {
                 ...u,
-                totalUses: u.totalUses + 1,
-                dailyUses: {
-                  ...u.dailyUses,
-                  [key]: (u.dailyUses[key] ?? 0) + 1,
-                },
+                totalUses: nextTotal,
+                dailyUses: nextDaily,
               }
             : u
         )
@@ -415,7 +821,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         [key]: (prev[key] ?? 0) + 1,
       }));
     }
-  }, [currentUser]);
+  }, [currentUser, isCloudAuth]);
 
   const openAuthModal = useCallback(
     (tab: AuthModalTab = 'login', reason: string | null = null) => {
@@ -454,15 +860,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       users,
       currentUser,
       role,
+      isCloudAuth,
+      isPasswordRecovery,
       todayKey,
       dailyUsed,
       dailyLimit,
       remainingDailyUses,
       activeLimits,
       login,
+      loginWithGoogle,
       register,
       logout,
       requestPasswordReset,
+      updatePassword,
       updateUserRole,
       toggleUserLock,
       consumeUsage,
@@ -485,15 +895,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       users,
       currentUser,
       role,
+      isCloudAuth,
+      isPasswordRecovery,
       todayKey,
       dailyUsed,
       dailyLimit,
       remainingDailyUses,
       activeLimits,
       login,
+      loginWithGoogle,
       register,
       logout,
       requestPasswordReset,
+      updatePassword,
       updateUserRole,
       toggleUserLock,
       consumeUsage,

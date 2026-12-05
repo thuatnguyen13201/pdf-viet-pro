@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { PDF_TOOLS, type ToolDefinition } from '../data/tools';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   ActivityCategory,
   ActivityLog,
@@ -66,17 +67,6 @@ export function createDefaultSystemConfig(): SystemConfig {
   };
 }
 
-function loadLogsFromStorage(): ActivityLog[] {
-  try {
-    const raw = localStorage.getItem(LOGS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
 function mergeWithDefaultConfig(raw: unknown): SystemConfig {
   const defaults = createDefaultSystemConfig();
   if (!raw || typeof raw !== 'object') return defaults;
@@ -130,6 +120,17 @@ function loadConfigFromStorage(): SystemConfig {
   }
 }
 
+function loadLogsFromStorage(): ActivityLog[] {
+  try {
+    const raw = localStorage.getItem(LOGS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function resolveToolActivityCategory(toolId: string): ActivityCategory {
   if (toolId === 'split') return 'split';
   if (toolId === 'merge') return 'merge';
@@ -151,9 +152,40 @@ export interface RecordActivityInput {
   fileSize: number;
 }
 
+interface SupabaseLogRow {
+  id: string;
+  timestamp: string;
+  user_id: string | null;
+  user_name: string;
+  user_email: string | null;
+  role: UserRole;
+  tool_id: string;
+  tool_name: string;
+  file_name: string;
+  file_size: number;
+  category: ActivityCategory;
+}
+
+function mapSupabaseLogRow(row: SupabaseLogRow): ActivityLog {
+  return {
+    id: row.id,
+    timestamp: row.timestamp,
+    userId: row.user_id,
+    userName: row.user_name,
+    userEmail: row.user_email,
+    role: row.role,
+    toolId: row.tool_id,
+    toolName: row.tool_name,
+    fileName: row.file_name,
+    fileSize: Number(row.file_size) || 0,
+    category: row.category,
+  };
+}
+
 interface SystemConfigContextValue {
   config: SystemConfig;
   activityLogs: ActivityLog[];
+  isCloudConnected: boolean;
   updateConfig: (nextConfig: SystemConfig) => void;
   resetConfigToDefaults: () => SystemConfig;
   updateToolConfig: (toolId: string, patch: Partial<ToolAdminConfig>) => void;
@@ -163,6 +195,7 @@ interface SystemConfigContextValue {
   ) => { label: string; type: ToolBadgeType } | null;
   recordActivity: (entry: RecordActivityInput) => void;
   clearActivityLogs: () => void;
+  refreshCloudLogs: () => Promise<void>;
 }
 
 const SystemConfigContext = createContext<SystemConfigContextValue | null>(
@@ -170,6 +203,7 @@ const SystemConfigContext = createContext<SystemConfigContextValue | null>(
 );
 
 export function SystemConfigProvider({ children }: { children: ReactNode }) {
+  const isCloudConnected = isSupabaseConfigured && Boolean(supabase);
   const [config, setConfig] = useState<SystemConfig>(loadConfigFromStorage);
   const [activityLogs, setActivityLogs] =
     useState<ActivityLog[]>(loadLogsFromStorage);
@@ -190,7 +224,7 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
     }
   }, [activityLogs]);
 
-  // Cross-tab real-time sync if Admin edits in another tab
+  // Cross-tab localStorage sync
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === CONFIG_STORAGE_KEY && e.newValue) {
@@ -213,21 +247,111 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const updateConfig = useCallback((nextConfig: SystemConfig) => {
-    setConfig(mergeWithDefaultConfig(nextConfig));
+  const refreshCloudLogs = useCallback(async () => {
+    if (!supabase) return;
+    try {
+      const { data, error } = await supabase
+        .from('activity_logs')
+        .select('*')
+        .order('timestamp', { ascending: false })
+        .limit(200);
+      if (!error && Array.isArray(data)) {
+        setActivityLogs(data.map((r) => mapSupabaseLogRow(r as SupabaseLogRow)));
+      }
+    } catch {
+      // keep existing local cache on transient network errors
+    }
   }, []);
+
+  // Load initial config + subscribe to real-time updates when Supabase is enabled
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    let active = true;
+
+    (async () => {
+      try {
+        const { data } = await client
+          .from('system_config')
+          .select('config')
+          .eq('id', 'global')
+          .maybeSingle();
+
+        if (active && data?.config) {
+          setConfig(mergeWithDefaultConfig(data.config));
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    })();
+
+    void refreshCloudLogs();
+
+    const channel = client
+      .channel('public:system_config')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'system_config',
+          filter: 'id=eq.global',
+        },
+        (payload) => {
+          const next = (payload.new as { config?: unknown } | null)?.config;
+          if (next) {
+            setConfig(mergeWithDefaultConfig(next));
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      active = false;
+      void client.removeChannel(channel);
+    };
+  }, [refreshCloudLogs]);
+
+  const persistConfigToCloud = useCallback((next: SystemConfig) => {
+    if (!supabase) return;
+    void supabase
+      .from('system_config')
+      .upsert(
+        {
+          id: 'global',
+          config: next,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      )
+      .then(({ error }) => {
+        if (error) {
+          console.warn('Supabase system_config sync warning:', error.message);
+        }
+      });
+  }, []);
+
+  const updateConfig = useCallback(
+    (nextConfig: SystemConfig) => {
+      const merged = mergeWithDefaultConfig(nextConfig);
+      setConfig(merged);
+      persistConfigToCloud(merged);
+    },
+    [persistConfigToCloud]
+  );
 
   const resetConfigToDefaults = useCallback(() => {
     const fresh = createDefaultSystemConfig();
     setConfig(fresh);
+    persistConfigToCloud(fresh);
     return fresh;
-  }, []);
+  }, [persistConfigToCloud]);
 
   const updateToolConfig = useCallback(
     (toolId: string, patch: Partial<ToolAdminConfig>) => {
       setConfig((prev) => {
         const current = prev.tools[toolId] ?? { enabled: true, badge: 'none' };
-        return {
+        const next: SystemConfig = {
           ...prev,
           tools: {
             ...prev.tools,
@@ -237,9 +361,11 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
             },
           },
         };
+        persistConfigToCloud(next);
+        return next;
       });
     },
-    []
+    [persistConfigToCloud]
   );
 
   const getToolConfig = useCallback(
@@ -266,9 +392,11 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
   );
 
   const recordActivity = useCallback((entry: RecordActivityInput) => {
+    const category = resolveToolActivityCategory(entry.toolId);
+    const nowIso = new Date().toISOString();
     const item: ActivityLog = {
       id: `log-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: new Date().toISOString(),
+      timestamp: nowIso,
       userId: entry.userId,
       userName: entry.userName,
       userEmail: entry.userEmail,
@@ -277,19 +405,48 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
       toolName: entry.toolName,
       fileName: entry.fileName,
       fileSize: entry.fileSize,
-      category: resolveToolActivityCategory(entry.toolId),
+      category,
     };
     setActivityLogs((prev) => [item, ...prev].slice(0, 200));
+
+    if (supabase) {
+      void supabase
+        .from('activity_logs')
+        .insert({
+          timestamp: nowIso,
+          user_id: entry.userId,
+          user_name: entry.userName,
+          user_email: entry.userEmail,
+          role: entry.role,
+          tool_id: entry.toolId,
+          tool_name: entry.toolName,
+          file_name: entry.fileName,
+          file_size: entry.fileSize,
+          category,
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn('Supabase activity_logs insert warning:', error.message);
+          }
+        });
+    }
   }, []);
 
   const clearActivityLogs = useCallback(() => {
     setActivityLogs([]);
+    if (supabase) {
+      void supabase
+        .from('activity_logs')
+        .delete()
+        .neq('id', '00000000-0000-0000-0000-000000000000');
+    }
   }, []);
 
   const value = useMemo<SystemConfigContextValue>(
     () => ({
       config,
       activityLogs,
+      isCloudConnected,
       updateConfig,
       resetConfigToDefaults,
       updateToolConfig,
@@ -297,10 +454,12 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
       getToolDisplayBadge,
       recordActivity,
       clearActivityLogs,
+      refreshCloudLogs,
     }),
     [
       config,
       activityLogs,
+      isCloudConnected,
       updateConfig,
       resetConfigToDefaults,
       updateToolConfig,
@@ -308,6 +467,7 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
       getToolDisplayBadge,
       recordActivity,
       clearActivityLogs,
+      refreshCloudLogs,
     ]
   );
 

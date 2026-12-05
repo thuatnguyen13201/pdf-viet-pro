@@ -83,16 +83,25 @@ export function AccountModal() {
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4">
               <div className="flex items-center gap-3">
-                <div
-                  className={cn(
-                    'flex h-11 w-11 items-center justify-center rounded-2xl text-sm font-extrabold text-white shadow-xs',
-                    role === 'admin'
-                      ? 'bg-gradient-to-br from-[#E5322D] to-[#F43F5E]'
-                      : 'bg-gradient-to-br from-indigo-600 to-blue-600'
-                  )}
-                >
-                  {initials || 'TV'}
-                </div>
+                {currentUser.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    referrerPolicy="no-referrer"
+                    className="h-11 w-11 shrink-0 rounded-2xl object-cover ring-1 ring-slate-200 shadow-xs"
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      'flex h-11 w-11 items-center justify-center rounded-2xl text-sm font-extrabold text-white shadow-xs',
+                      role === 'admin'
+                        ? 'bg-gradient-to-br from-[#E5322D] to-[#F43F5E]'
+                        : 'bg-gradient-to-br from-indigo-600 to-blue-600'
+                    )}
+                  >
+                    {initials || 'TV'}
+                  </div>
+                )}
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-extrabold text-slate-900">

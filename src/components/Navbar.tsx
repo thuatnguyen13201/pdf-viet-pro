@@ -601,16 +601,25 @@ export function Navbar() {
                 aria-expanded={userMenuOpen}
                 className="flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-2xl border border-slate-200/90 bg-white py-1 pr-2.5 pl-1.5 shadow-2xs transition-colors hover:border-slate-300 hover:bg-slate-50"
               >
-                <div
-                  className={cn(
-                    'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[11px] font-extrabold text-white',
-                    role === 'admin'
-                      ? 'bg-gradient-to-br from-[#E5322D] to-[#F43F5E]'
-                      : 'bg-gradient-to-br from-indigo-600 to-blue-600'
-                  )}
-                >
-                  {initials}
-                </div>
+                {currentUser?.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    referrerPolicy="no-referrer"
+                    className="h-7 w-7 shrink-0 rounded-xl object-cover ring-1 ring-slate-200"
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[11px] font-extrabold text-white',
+                      role === 'admin'
+                        ? 'bg-gradient-to-br from-[#E5322D] to-[#F43F5E]'
+                        : 'bg-gradient-to-br from-indigo-600 to-blue-600'
+                    )}
+                  >
+                    {initials}
+                  </div>
+                )}
                 <span className="hidden max-w-[110px] truncate text-xs font-bold text-slate-800 sm:inline">
                   {currentUser?.name}
                 </span>

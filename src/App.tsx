@@ -36,6 +36,7 @@ import { ProtectPdfPage } from './pages/ProtectPdfPage';
 import { ConvertHubPage } from './pages/ConvertHubPage';
 import { SecurityHubPage } from './pages/SecurityHubPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 const ROUTE_PREFIXES: Record<string, string> = {
   '/': 'Bộ công cụ xử lý PDF chuyên nghiệp trực tuyến',
@@ -60,6 +61,7 @@ const ROUTE_PREFIXES: Record<string, string> = {
   '/chuyen-doi-pdf': 'Chuyển đổi PDF',
   '/bao-mat-pdf': 'Chỉnh sửa & Bảo mật PDF',
   '/admin': 'Bảng điều khiển Quản trị viên',
+  '/dat-lai-mat-khau': 'Đặt lại mật khẩu mới',
 };
 
 function RouteTitleUpdater() {
@@ -238,6 +240,10 @@ export function App() {
                   <Route path="/chuyen-doi-pdf" element={<ConvertHubPage />} />
                   <Route path="/bao-mat-pdf" element={<SecurityHubPage />} />
                   <Route path="/admin" element={<AdminDashboardPage />} />
+                  <Route
+                    path="/dat-lai-mat-khau"
+                    element={<ResetPasswordPage />}
+                  />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </main>

@@ -321,6 +321,7 @@ export function AdminDashboardPage() {
   const {
     config,
     activityLogs,
+    isCloudConnected,
     updateConfig,
     resetConfigToDefaults,
     updateToolConfig,
@@ -520,12 +521,24 @@ export function AdminDashboardPage() {
               <ShieldCheck className="h-6 w-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
                   Bảng điều khiển Quản trị viên
                 </h1>
                 <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-[#E5322D]">
                   Real-time Config
+                </span>
+                <span
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                    isCloudConnected
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-amber-50 text-amber-800'
+                  )}
+                >
+                  {isCloudConnected
+                    ? 'Supabase Cloud: Đã kết nối'
+                    : 'Chế độ Cục bộ (Chưa gắn Supabase)'}
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
@@ -1212,8 +1225,8 @@ export function AdminDashboardPage() {
                                   aria-label={`Vai trò của ${user.name}`}
                                   disabled={isSelf}
                                   value={user.role}
-                                  onChange={(e) => {
-                                    const res = updateUserRole(
+                                  onChange={async (e) => {
+                                    const res = await updateUserRole(
                                       user.id,
                                       e.target.value as 'member' | 'admin'
                                     );
@@ -1260,8 +1273,8 @@ export function AdminDashboardPage() {
                                 <button
                                   type="button"
                                   disabled={isSelf}
-                                  onClick={() => {
-                                    const res = toggleUserLock(user.id);
+                                  onClick={async () => {
+                                    const res = await toggleUserLock(user.id);
                                     if (!res.ok) {
                                       setUserActionError(
                                         res.message ?? 'Thao tác thất bại.'

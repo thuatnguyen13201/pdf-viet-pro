@@ -37,7 +37,9 @@ export interface UserAccount {
   id: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
+  avatarUrl?: string | null;
+  provider?: 'email' | 'google';
   role: 'member' | 'admin';
   status: UserStatus;
   createdAt: string;

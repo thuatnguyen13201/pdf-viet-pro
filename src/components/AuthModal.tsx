@@ -7,6 +7,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Loader2,
   Lock,
   Mail,
   ShieldCheck,
@@ -25,6 +26,29 @@ const TABS: Array<{ id: AuthModalTab; label: string }> = [
   { id: 'forgot', label: 'Quên mật khẩu' },
 ];
 
+function GoogleColorLogo() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+  );
+}
+
 export function AuthModal() {
   const { config } = useSystemConfig();
   const {
@@ -34,6 +58,7 @@ export function AuthModal() {
     setAuthModalTab,
     closeAuthModal,
     login,
+    loginWithGoogle,
     register,
     requestPasswordReset,
   } = useAuth();
@@ -42,6 +67,8 @@ export function AuthModal() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -71,26 +98,51 @@ export function AuthModal() {
       ? 'Không giới hạn'
       : `${guestLimits.maxDailyUses} lượt/ngày`;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleGoogleLogin = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setIsGoogleLoading(true);
+    try {
+      const res = await loginWithGoogle();
+      if (!res.ok) {
+        setErrorMsg(res.message ?? 'Không thể đăng nhập bằng Google.');
+      }
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+    setIsSubmitting(true);
 
-    if (authModalTab === 'login') {
-      const res = login(email, password);
-      if (!res.ok) setErrorMsg(res.message ?? 'Đăng nhập thất bại.');
-    } else if (authModalTab === 'register') {
-      const res = register(name, email, password);
-      if (!res.ok) setErrorMsg(res.message ?? 'Đăng ký thất bại.');
-    } else {
-      const res = requestPasswordReset(email);
-      if (!res.ok) {
-        setErrorMsg(res.message ?? 'Không thể gửi yêu cầu.');
+    try {
+      if (authModalTab === 'login') {
+        const res = await login(email, password);
+        if (!res.ok) setErrorMsg(res.message ?? 'Đăng nhập thất bại.');
+      } else if (authModalTab === 'register') {
+        const res = await register(name, email, password);
+        if (!res.ok) {
+          setErrorMsg(res.message ?? 'Đăng ký thất bại.');
+        } else if (res.message) {
+          setSuccessMsg(res.message);
+        }
       } else {
-        setSuccessMsg(res.message ?? 'Đã gửi yêu cầu khôi phục mật khẩu.');
+        const res = await requestPasswordReset(email);
+        if (!res.ok) {
+          setErrorMsg(res.message ?? 'Không thể gửi yêu cầu.');
+        } else {
+          setSuccessMsg(res.message ?? 'Đã gửi yêu cầu khôi phục mật khẩu.');
+        }
       }
+    } finally {
+      setIsSubmitting(false);
     }
   };
+
+  const busy = isSubmitting || isGoogleLoading;
 
   return (
     <AnimatePresence>
@@ -139,8 +191,8 @@ export function AuthModal() {
                   <span className="text-[#FF6B66]">{siteSettings.siteName}</span>
                 </h2>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300 sm:text-sm">
-                  Đăng ký hoàn toàn miễn phí để nâng cấp hạn mức xử lý và lưu giữ
-                  lịch sử tài liệu cá nhân.
+                  Đăng nhập nhanh bằng Google hoặc Email để nâng cấp hạn mức và
+                  lưu giữ lịch sử tài liệu cá nhân.
                 </p>
 
                 <ul className="mt-6 space-y-3 text-xs sm:text-[13px]">
@@ -245,8 +297,48 @@ export function AuthModal() {
                   })}
                 </div>
 
+                {/* Google OAuth Button (Login & Register tabs) */}
+                {authModalTab !== 'forgot' && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleGoogleLogin}
+                      className="flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-bold text-slate-800 shadow-2xs transition-all hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm"
+                    >
+                      {isGoogleLoading ? (
+                        <Loader2 className="h-4.5 w-4.5 animate-spin text-[#E5322D]" />
+                      ) : (
+                        <GoogleColorLogo />
+                      )}
+                      <span>Tiếp tục với Google</span>
+                    </button>
+
+                    <div className="my-4 flex items-center gap-3">
+                      <div className="h-px flex-1 bg-slate-200" />
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        hoặc bằng tài khoản / email
+                      </span>
+                      <div className="h-px flex-1 bg-slate-200" />
+                    </div>
+                  </div>
+                )}
+
+                {authModalTab === 'forgot' && (
+                  <p className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                    Nhập Email đã đăng ký để nhận liên kết đặt lại mật khẩu trực
+                    tiếp vào hộp thư của bạn.
+                  </p>
+                )}
+
                 {/* Form */}
-                <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+                <form
+                  onSubmit={handleSubmit}
+                  className={cn(
+                    'space-y-3.5',
+                    authModalTab === 'forgot' ? 'mt-4' : ''
+                  )}
+                >
                   {authModalTab === 'register' && (
                     <div>
                       <label className="mb-1.5 block text-xs font-bold text-slate-700">
@@ -280,7 +372,7 @@ export function AuthModal() {
                         placeholder={
                           authModalTab === 'login'
                             ? 'Nhập tên tài khoản hoặc Email'
-                            : 'ban@congty.vn'
+                            : 'ban@gmail.com'
                         }
                         className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 pr-3.5 pl-10 text-sm text-slate-900 outline-none transition-all focus:border-[#E5322D] focus:bg-white focus:ring-3 focus:ring-rose-500/10"
                       />
@@ -339,14 +431,18 @@ export function AuthModal() {
 
                   <button
                     type="submit"
-                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E5322D] text-sm font-bold text-white shadow-sm shadow-rose-500/25 transition-all hover:bg-[#d32823]"
+                    disabled={busy}
+                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E5322D] text-sm font-bold text-white shadow-sm shadow-rose-500/25 transition-all hover:bg-[#d32823] disabled:cursor-not-allowed disabled:opacity-60"
                   >
+                    {isSubmitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : null}
                     <span>
                       {authModalTab === 'login' && 'Đăng nhập ngay'}
                       {authModalTab === 'register' && 'Tạo tài khoản miễn phí'}
-                      {authModalTab === 'forgot' && 'Gửi yêu cầu khôi phục'}
+                      {authModalTab === 'forgot' && 'Gửi liên kết đặt lại mật khẩu'}
                     </span>
-                    <ArrowRight className="h-4 w-4" />
+                    {!isSubmitting && <ArrowRight className="h-4 w-4" />}
                   </button>
                 </form>
               </div>
