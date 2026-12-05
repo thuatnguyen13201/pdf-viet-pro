@@ -6,8 +6,14 @@ import {
   Routes,
   useLocation,
 } from 'react-router-dom';
+import { SystemConfigProvider, useSystemConfig } from './context/SystemConfigContext';
+import { AuthProvider } from './context/AuthContext';
 import { PendingFileProvider } from './context/PendingFileContext';
 import { Navbar } from './components/Navbar';
+import { ToolGuard } from './components/ToolGuard';
+import { AuthModal } from './components/AuthModal';
+import { AccountModal } from './components/AccountModal';
+import { LimitAlertModal } from './components/LimitAlertModal';
 import { HomePage } from './pages/HomePage';
 import { SplitPdfPage } from './pages/SplitPdfPage';
 import { MergePdfPage } from './pages/MergePdfPage';
@@ -29,76 +35,219 @@ import { SignPdfPage } from './pages/SignPdfPage';
 import { ProtectPdfPage } from './pages/ProtectPdfPage';
 import { ConvertHubPage } from './pages/ConvertHubPage';
 import { SecurityHubPage } from './pages/SecurityHubPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 
-const ROUTE_TITLES: Record<string, string> = {
-  '/': 'PDF VIỆT PRO — Bộ công cụ xử lý PDF chuyên nghiệp trực tuyến',
-  '/gop-pdf': 'Gộp PDF trực tuyến — PDF VIỆT PRO',
-  '/cat-pdf': 'Cắt & Tách file PDF trực tuyến — PDF VIỆT PRO',
-  '/sap-xep-pdf': 'Tổ chức & Xoay/Xóa trang PDF — PDF VIỆT PRO',
-  '/nen-pdf': 'Nén & Giảm dung lượng PDF — PDF VIỆT PRO',
-  '/pdf-sang-anh': 'PDF sang JPG / PNG — PDF VIỆT PRO',
-  '/anh-sang-pdf': 'JPG / PNG sang PDF — PDF VIỆT PRO',
-  '/pdf-sang-word': 'PDF sang WORD (.DOCX) — PDF VIỆT PRO',
-  '/word-sang-pdf': 'WORD (.DOCX) sang PDF — PDF VIỆT PRO',
-  '/powerpoint-sang-pdf': 'POWERPOINT (.PPTX) sang PDF — PDF VIỆT PRO',
-  '/excel-sang-pdf': 'EXCEL sang PDF — PDF VIỆT PRO',
-  '/html-sang-pdf': 'HTML sang PDF — PDF VIỆT PRO',
-  '/pdf-sang-powerpoint': 'PDF sang POWERPOINT (.PPTX) — PDF VIỆT PRO',
-  '/pdf-sang-excel': 'PDF sang EXCEL (.XLSX) — PDF VIỆT PRO',
-  '/pdf-sang-pdfa': 'PDF sang PDF/A — PDF VIỆT PRO',
-  '/danh-so-trang': 'Đánh số trang PDF — PDF VIỆT PRO',
-  '/chen-watermark': 'Chèn Watermark bản quyền PDF — PDF VIỆT PRO',
-  '/ky-ten-pdf': 'Ký tên & Chèn chữ ký PDF — PDF VIỆT PRO',
-  '/bao-ve-pdf': 'Bảo vệ PDF bằng mật khẩu — PDF VIỆT PRO',
-  '/chuyen-doi-pdf': 'Chuyển đổi PDF — PDF VIỆT PRO',
-  '/bao-mat-pdf': 'Chỉnh sửa & Bảo mật PDF — PDF VIỆT PRO',
+const ROUTE_PREFIXES: Record<string, string> = {
+  '/': 'Bộ công cụ xử lý PDF chuyên nghiệp trực tuyến',
+  '/gop-pdf': 'Gộp PDF trực tuyến',
+  '/cat-pdf': 'Cắt & Tách file PDF trực tuyến',
+  '/sap-xep-pdf': 'Tổ chức & Xoay/Xóa trang PDF',
+  '/nen-pdf': 'Nén & Giảm dung lượng PDF',
+  '/pdf-sang-anh': 'PDF sang JPG / PNG',
+  '/anh-sang-pdf': 'JPG / PNG sang PDF',
+  '/pdf-sang-word': 'PDF sang WORD (.DOCX)',
+  '/word-sang-pdf': 'WORD (.DOCX) sang PDF',
+  '/powerpoint-sang-pdf': 'POWERPOINT (.PPTX) sang PDF',
+  '/excel-sang-pdf': 'EXCEL sang PDF',
+  '/html-sang-pdf': 'HTML sang PDF',
+  '/pdf-sang-powerpoint': 'PDF sang POWERPOINT (.PPTX)',
+  '/pdf-sang-excel': 'PDF sang EXCEL (.XLSX)',
+  '/pdf-sang-pdfa': 'PDF sang PDF/A',
+  '/danh-so-trang': 'Đánh số trang PDF',
+  '/chen-watermark': 'Chèn Watermark bản quyền PDF',
+  '/ky-ten-pdf': 'Ký tên & Chèn chữ ký PDF',
+  '/bao-ve-pdf': 'Bảo vệ PDF bằng mật khẩu',
+  '/chuyen-doi-pdf': 'Chuyển đổi PDF',
+  '/bao-mat-pdf': 'Chỉnh sửa & Bảo mật PDF',
+  '/admin': 'Bảng điều khiển Quản trị viên',
 };
 
 function RouteTitleUpdater() {
   const location = useLocation();
+  const { config } = useSystemConfig();
+  const siteName = config.siteSettings.siteName.trim() || 'PDF VIỆT PRO';
+
   useEffect(() => {
-    document.title =
-      ROUTE_TITLES[location.pathname] ??
-      'PDF VIỆT PRO — Bộ công cụ PDF trực tuyến';
-  }, [location.pathname]);
+    const prefix = ROUTE_PREFIXES[location.pathname];
+    document.title = prefix
+      ? location.pathname === '/'
+        ? `${siteName} — ${prefix}`
+        : `${prefix} — ${siteName}`
+      : `${siteName} — Bộ công cụ PDF trực tuyến`;
+  }, [location.pathname, siteName]);
+
   return null;
 }
 
 export function App() {
   return (
     <BrowserRouter>
-      <RouteTitleUpdater />
-      <PendingFileProvider>
-        <div className="min-h-screen bg-white text-slate-900">
-          <Navbar />
-          <main>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/gop-pdf" element={<MergePdfPage />} />
-              <Route path="/cat-pdf" element={<SplitPdfPage />} />
-              <Route path="/sap-xep-pdf" element={<OrganizePdfPage />} />
-              <Route path="/nen-pdf" element={<CompressPdfPage />} />
-              <Route path="/pdf-sang-anh" element={<PdfToImagePage />} />
-              <Route path="/anh-sang-pdf" element={<ImageToPdfPage />} />
-              <Route path="/pdf-sang-word" element={<PdfToWordPage />} />
-              <Route path="/word-sang-pdf" element={<WordToPdfPage />} />
-              <Route path="/powerpoint-sang-pdf" element={<PowerPointToPdfPage />} />
-              <Route path="/excel-sang-pdf" element={<ExcelToPdfPage />} />
-              <Route path="/html-sang-pdf" element={<HtmlToPdfPage />} />
-              <Route path="/pdf-sang-powerpoint" element={<PdfToPptxPage />} />
-              <Route path="/pdf-sang-excel" element={<PdfToExcelPage />} />
-              <Route path="/pdf-sang-pdfa" element={<PdfToPdfaPage />} />
-              <Route path="/danh-so-trang" element={<PageNumbersPage />} />
-              <Route path="/chen-watermark" element={<WatermarkPdfPage />} />
-              <Route path="/ky-ten-pdf" element={<SignPdfPage />} />
-              <Route path="/bao-ve-pdf" element={<ProtectPdfPage />} />
-              <Route path="/chuyen-doi-pdf" element={<ConvertHubPage />} />
-              <Route path="/bao-mat-pdf" element={<SecurityHubPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-        </div>
-      </PendingFileProvider>
+      <SystemConfigProvider>
+        <AuthProvider>
+          <RouteTitleUpdater />
+          <PendingFileProvider>
+            <div className="min-h-screen bg-white text-slate-900">
+              <Navbar />
+              <main>
+                <Routes>
+                  <Route path="/" element={<HomePage />} />
+                  <Route
+                    path="/gop-pdf"
+                    element={
+                      <ToolGuard toolId="merge">
+                        <MergePdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/cat-pdf"
+                    element={
+                      <ToolGuard toolId="split">
+                        <SplitPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/sap-xep-pdf"
+                    element={
+                      <ToolGuard toolId="organize">
+                        <OrganizePdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/nen-pdf"
+                    element={
+                      <ToolGuard toolId="compress">
+                        <CompressPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/pdf-sang-anh"
+                    element={
+                      <ToolGuard toolId="pdf-to-image">
+                        <PdfToImagePage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/anh-sang-pdf"
+                    element={
+                      <ToolGuard toolId="image-to-pdf">
+                        <ImageToPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/pdf-sang-word"
+                    element={
+                      <ToolGuard toolId="pdf-to-word">
+                        <PdfToWordPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/word-sang-pdf"
+                    element={
+                      <ToolGuard toolId="word-to-pdf">
+                        <WordToPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/powerpoint-sang-pdf"
+                    element={
+                      <ToolGuard toolId="pptx-to-pdf">
+                        <PowerPointToPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/excel-sang-pdf"
+                    element={
+                      <ToolGuard toolId="excel-to-pdf">
+                        <ExcelToPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/html-sang-pdf"
+                    element={
+                      <ToolGuard toolId="html-to-pdf">
+                        <HtmlToPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/pdf-sang-powerpoint"
+                    element={
+                      <ToolGuard toolId="pdf-to-pptx">
+                        <PdfToPptxPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/pdf-sang-excel"
+                    element={
+                      <ToolGuard toolId="pdf-to-excel">
+                        <PdfToExcelPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/pdf-sang-pdfa"
+                    element={
+                      <ToolGuard toolId="pdf-to-pdfa">
+                        <PdfToPdfaPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/danh-so-trang"
+                    element={
+                      <ToolGuard toolId="page-numbers">
+                        <PageNumbersPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/chen-watermark"
+                    element={
+                      <ToolGuard toolId="watermark-pdf">
+                        <WatermarkPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/ky-ten-pdf"
+                    element={
+                      <ToolGuard toolId="sign-pdf">
+                        <SignPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/bao-ve-pdf"
+                    element={
+                      <ToolGuard toolId="protect-pdf">
+                        <ProtectPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route path="/chuyen-doi-pdf" element={<ConvertHubPage />} />
+                  <Route path="/bao-mat-pdf" element={<SecurityHubPage />} />
+                  <Route path="/admin" element={<AdminDashboardPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </main>
+              <AuthModal />
+              <AccountModal />
+              <LimitAlertModal />
+            </div>
+          </PendingFileProvider>
+        </AuthProvider>
+      </SystemConfigProvider>
     </BrowserRouter>
   );
 }

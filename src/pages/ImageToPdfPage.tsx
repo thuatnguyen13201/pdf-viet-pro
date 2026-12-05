@@ -49,6 +49,7 @@ import {
   type PageSizePreset,
 } from '../utils/imageToPdf';
 import { cn } from '../utils/cn';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { ProcessingView } from '../components/ProcessingView';
 
 interface LivePreviewCardProps {
@@ -177,6 +178,8 @@ function SortableImagePaperCard({
 }
 
 export function ImageToPdfPage() {
+  const { validateFiles, validateBeforeProcess, recordSuccess } =
+    useUploadValidator('image-to-pdf');
   const inputRef = useRef<HTMLInputElement>(null);
   const addInputRef = useRef<HTMLInputElement>(null);
 
@@ -213,32 +216,46 @@ export function ImageToPdfPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  const handleFilesSelected = useCallback(async (fileList: FileList | File[]) => {
-    const files = Array.from(fileList);
-    const valid = files.filter((f) =>
-      /\.(jpe?g|png|webp)$/i.test(f.name) ||
-      ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)
-    );
-    if (valid.length === 0) {
-      setErrorMessage('Vui lòng chọn tệp ảnh định dạng JPG, JPEG, PNG hoặc WEBP.');
-      return;
-    }
-
-    setErrorMessage(null);
-    setIsLoading(true);
-    try {
-      const loaded = await Promise.all(
-        valid.map((file, idx) => loadImageItem(file, idx))
+  const handleFilesSelected = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      const valid = files.filter(
+        (f) =>
+          /\.(jpe?g|png|webp)$/i.test(f.name) ||
+          ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)
       );
-      setItems((prev) => [...prev, ...loaded]);
-      setStage('workspace');
-    } catch (err) {
-      console.error('Image load error:', err);
-      setErrorMessage('Không thể đọc một hoặc nhiều tệp ảnh đã chọn.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+      if (valid.length === 0) {
+        setErrorMessage(
+          'Vui lòng chọn tệp ảnh định dạng JPG, JPEG, PNG hoặc WEBP.'
+        );
+        return;
+      }
+      if (
+        !validateFiles(valid, {
+          existingCount: itemsRef.current.length,
+          isBatchTool: true,
+        })
+      ) {
+        return;
+      }
+
+      setErrorMessage(null);
+      setIsLoading(true);
+      try {
+        const loaded = await Promise.all(
+          valid.map((file, idx) => loadImageItem(file, idx))
+        );
+        setItems((prev) => [...prev, ...loaded]);
+        setStage('workspace');
+      } catch (err) {
+        console.error('Image load error:', err);
+        setErrorMessage('Không thể đọc một hoặc nhiều tệp ảnh đã chọn.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [validateFiles]
+  );
 
   useEffect(() => {
     if (stage !== 'upload') return;
@@ -325,6 +342,7 @@ export function ImageToPdfPage() {
 
   const handleConvert = async () => {
     if (items.length === 0) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(5);
     setStatusText('Đang chuẩn bị tạo tệp PDF từ hình ảnh...');
@@ -338,6 +356,12 @@ export function ImageToPdfPage() {
         }
       );
       setOutputs(res);
+      recordSuccess(
+        items.length === 1
+          ? items[0].fileName
+          : `${items[0].fileName} (+${items.length - 1} ảnh)`,
+        items.reduce((acc, it) => acc + it.fileSize, 0)
+      );
       setStage('done');
     } catch (err) {
       console.error('Image to PDF error:', err);

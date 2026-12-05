@@ -26,9 +26,12 @@ import {
   type ParsedExcelSheet,
 } from '../utils/excelToPdf';
 import { cn } from '../utils/cn';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { ProcessingView } from '../components/ProcessingView';
 
 export function ExcelToPdfPage() {
+  const { validateFiles, validateBeforeProcess, recordSuccess } =
+    useUploadValidator('excel-to-pdf');
   const inputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<AppStage>('upload');
 
@@ -119,11 +122,12 @@ export function ExcelToPdfPage() {
         );
         return;
       }
+      if (!validateFiles([file])) return;
       setIsLoading(true);
       const buffer = await file.arrayBuffer();
       await loadBuffer(buffer, file.name, file.size);
     },
-    [loadBuffer]
+    [loadBuffer, validateFiles]
   );
 
   useEffect(() => {
@@ -210,6 +214,7 @@ export function ExcelToPdfPage() {
 
   const handleConvert = async () => {
     if (!docInfo) return;
+    if (!validateBeforeProcess()) return;
     revokeResultUrls();
     setStage('processing');
     setProgress(5);
@@ -234,6 +239,7 @@ export function ExcelToPdfPage() {
         previewUrl,
         pdfUrl,
       });
+      recordSuccess(docInfo.fileName, docInfo.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Excel to PDF error:', err);

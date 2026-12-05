@@ -28,6 +28,7 @@ import {
 } from '../utils/pdfToPdfa';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -42,6 +43,12 @@ const ZOOM_GRID_CLASSES: Record<number, string> = {
 
 export function PdfToPdfaPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('pdf-to-pdfa');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
@@ -87,6 +94,7 @@ export function PdfToPdfaPage() {
         const pdfDoc = await PDFDocument.load(bytes);
         const totalPages = pdfDoc.getPageCount();
         if (totalPages < 1) throw new Error('Tệp PDF không có trang nào.');
+        if (!validatePageCount(totalPages)) return;
 
         const proxy = await loadPdfProxy(bytes);
         cleanupDoc();
@@ -107,7 +115,7 @@ export function PdfToPdfaPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -119,10 +127,11 @@ export function PdfToPdfaPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -150,6 +159,7 @@ export function PdfToPdfaPage() {
 
   const handleConvert = async () => {
     if (!docMeta) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(5);
     setStatusText('Đang chuẩn hóa tài liệu sang chuẩn lưu trữ PDF/A...');
@@ -165,6 +175,7 @@ export function PdfToPdfaPage() {
         }
       );
       setResult(res);
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('PDF/A conversion error:', err);

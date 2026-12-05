@@ -2,16 +2,22 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
 import { PDF_TOOLS, type ToolDefinition } from '../data/tools';
+import { useSystemConfig } from '../context/SystemConfigContext';
 import { ToolIcon } from '../components/ToolIcon';
 import { cn } from '../utils/cn';
 
 function ConvertToolCard({ tool }: { tool: ToolDefinition }) {
+  const { getToolConfig, getToolDisplayBadge } = useSystemConfig();
+  const cfg = getToolConfig(tool.id);
+  const badge = getToolDisplayBadge(tool);
+
   return (
     <Link
       to={tool.route}
       className={cn(
         'group flex items-start gap-4 rounded-2xl border border-slate-200/85 bg-white p-4 shadow-2xs transition-all hover:-translate-y-0.5 hover:shadow-md',
-        tool.hoverBorder
+        tool.hoverBorder,
+        !cfg.enabled && 'bg-slate-50/90 opacity-75'
       )}
     >
       <div
@@ -26,9 +32,22 @@ function ConvertToolCard({ tool }: { tool: ToolDefinition }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#E5322D]">
-            {tool.name}
-          </h3>
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-sm font-extrabold text-slate-900 group-hover:text-[#E5322D]">
+              {tool.name}
+            </h3>
+            {!cfg.enabled ? (
+              <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                Đang bảo trì
+              </span>
+            ) : (
+              badge?.type === 'member-only' && (
+                <span className="shrink-0 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                  Thành viên
+                </span>
+              )
+            )}
+          </div>
           <ArrowRight className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-[#E5322D]" />
         </div>
         <p className="mt-1 text-xs leading-relaxed text-slate-600">

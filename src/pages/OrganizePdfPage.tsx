@@ -51,6 +51,7 @@ import {
 } from '../utils/pdfOrganizer';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -193,6 +194,12 @@ function SortableOrganizeTile({
 
 export function OrganizePdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('organize');
   const addInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
@@ -255,6 +262,9 @@ export function OrganizePdfPage() {
           if (totalPages < 1) {
             throw new Error(`Tệp "${doc.name}" không có trang nào.`);
           }
+          if (!validatePageCount(totalPages)) {
+            return;
+          }
           const proxy = await loadPdfProxy(doc.bytes);
           const renderQueue = new ThumbnailRenderQueue(proxy);
           const sourceId = `src-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -308,7 +318,7 @@ export function OrganizePdfPage() {
         setIsLoading(false);
       }
     },
-    [cleanupAllSources]
+    [cleanupAllSources, validatePageCount]
   );
 
   const handleFilesSelected = useCallback(
@@ -321,6 +331,14 @@ export function OrganizePdfPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (
+        !validateFiles(validPdfs, {
+          existingCount: replaceExisting ? 0 : sourceCount,
+          isBatchTool: true,
+        })
+      ) {
+        return;
+      }
       const docs = await Promise.all(
         validPdfs.map(async (f) => ({
           name: f.name,
@@ -330,7 +348,7 @@ export function OrganizePdfPage() {
       );
       await addDocuments(docs, replaceExisting);
     },
-    [addDocuments]
+    [addDocuments, sourceCount, validateFiles]
   );
 
   useEffect(() => {
@@ -418,6 +436,7 @@ export function OrganizePdfPage() {
 
   const handleExport = async () => {
     if (pages.length === 0) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(5);
     setStatusText('Đang chuẩn bị xuất tài liệu...');
@@ -431,6 +450,7 @@ export function OrganizePdfPage() {
         }
       );
       setResult(res);
+      recordSuccess(res.name, res.size);
       setStage('done');
     } catch (err) {
       console.error('Export organize error:', err);

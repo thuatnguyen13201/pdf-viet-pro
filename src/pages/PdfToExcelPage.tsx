@@ -25,6 +25,7 @@ import {
 } from '../utils/pdfToExcel';
 import { generateTableSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -32,6 +33,12 @@ import { ProcessingView } from '../components/ProcessingView';
 
 export function PdfToExcelPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('pdf-to-excel');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
@@ -79,6 +86,7 @@ export function PdfToExcelPage() {
         const pdfDoc = await PDFDocument.load(bytes);
         const totalPages = pdfDoc.getPageCount();
         if (totalPages < 1) throw new Error('Tệp PDF không có trang nào.');
+        if (!validatePageCount(totalPages)) return;
 
         const [proxy, extracted] = await Promise.all([
           loadPdfProxy(bytes),
@@ -104,7 +112,7 @@ export function PdfToExcelPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -116,10 +124,11 @@ export function PdfToExcelPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -156,6 +165,7 @@ export function PdfToExcelPage() {
 
   const handleExportExcel = async () => {
     if (!docMeta) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(35);
     setStatusText('Đang tổng hợp dữ liệu thành bảng tính Excel...');
@@ -172,6 +182,7 @@ export function PdfToExcelPage() {
         blob,
         sheetCount: mergeIntoOneSheet ? 1 : tables.length,
       });
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Build Excel error:', err);

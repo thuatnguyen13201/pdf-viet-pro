@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { cn } from '../utils/cn';
+import { useAuth } from '../context/AuthContext';
 
 interface HeroUploadProps {
   onFileSelected?: (file: File) => void;
@@ -42,6 +43,8 @@ export function HeroUpload({
   sampleLabel = 'Dùng thử với file PDF mẫu (6 trang)',
   multiple = false,
 }: HeroUploadProps) {
+  const { role, activeLimits, dailyLimit, remainingDailyUses, openAuthModal } =
+    useAuth();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -229,6 +232,34 @@ export function HeroUpload({
                 )}
                 <span>{sampleLabel}</span>
               </button>
+            </div>
+
+            {/* Live Role Limit Hint */}
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs text-slate-500">
+              <span>
+                {role === 'admin'
+                  ? 'Chế độ Quản trị viên: Không giới hạn dung lượng & lượt xử lý.'
+                  : role === 'member'
+                    ? `Thành viên: Tối đa ${activeLimits.maxFileSizeMB} MB • ${activeLimits.maxPagesPerPdf} trang/tệp • ${
+                        dailyLimit === null
+                          ? 'Không giới hạn lượt'
+                          : `Còn ${remainingDailyUses}/${dailyLimit} lượt hôm nay`
+                      }.`
+                    : `Chế độ Khách: Tối đa ${activeLimits.maxFileSizeMB} MB • ${activeLimits.maxPagesPerPdf} trang/tệp • ${
+                        dailyLimit === null
+                          ? 'Không giới hạn lượt'
+                          : `Còn ${remainingDailyUses}/${dailyLimit} lượt hôm nay`
+                      }.`}
+              </span>
+              {role === 'guest' && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="cursor-pointer font-bold text-[#E5322D] hover:underline"
+                >
+                  Nâng hạn mức miễn phí
+                </button>
+              )}
             </div>
 
             {/* Error Alert */}

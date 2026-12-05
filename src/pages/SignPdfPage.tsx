@@ -31,6 +31,7 @@ import {
 } from '../utils/pdfSigner';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { ProcessingView } from '../components/ProcessingView';
@@ -38,6 +39,12 @@ import { SignatureModal } from '../components/SignatureModal';
 
 export function SignPdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('sign-pdf');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -157,6 +164,7 @@ export function SignPdfPage() {
         const pdfDoc = await PDFDocument.load(bytes);
         const totalPages = pdfDoc.getPageCount();
         if (totalPages < 1) throw new Error('Tệp PDF không có trang nào.');
+        if (!validatePageCount(totalPages)) return;
 
         const proxy = await loadPdfProxy(bytes);
         cleanupDoc();
@@ -178,7 +186,7 @@ export function SignPdfPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -190,10 +198,11 @@ export function SignPdfPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -331,6 +340,7 @@ export function SignPdfPage() {
 
   const handleSaveSigned = async () => {
     if (!docMeta || placements.length === 0) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(8);
     setStatusText('Đang chuẩn bị chèn chữ ký vào PDF...');
@@ -345,6 +355,7 @@ export function SignPdfPage() {
         }
       );
       setResult(res);
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Sign PDF error:', err);

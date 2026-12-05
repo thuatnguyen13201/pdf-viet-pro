@@ -45,6 +45,7 @@ import {
 } from '../utils/pdfMerger';
 import { generateMultipleSamplePdfs } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { ProcessingView } from '../components/ProcessingView';
@@ -131,6 +132,12 @@ function SortableMergeCard({ item, index, onRemove }: SortableMergeCardProps) {
 
 export function MergePdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('merge');
   const addInputRef = useRef<HTMLInputElement>(null);
 
   const [stage, setStage] = useState<AppStage>('upload');
@@ -172,6 +179,11 @@ export function MergePdfPage() {
             doc.size,
             i
           );
+          if (!validatePageCount(item.pageCount)) {
+            loaded.forEach((it) => URL.revokeObjectURL(it.thumbnailUrl));
+            URL.revokeObjectURL(item.thumbnailUrl);
+            return;
+          }
           loaded.push(item);
         }
         setItems((prev) => [...prev, ...loaded]);
@@ -185,7 +197,7 @@ export function MergePdfPage() {
         setIsLoading(false);
       }
     },
-    []
+    [validatePageCount]
   );
 
   const handleFilesSelected = useCallback(
@@ -198,6 +210,14 @@ export function MergePdfPage() {
         setErrorMessage('Vui lòng chọn các tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (
+        !validateFiles(validPdfs, {
+          existingCount: itemsRef.current.length,
+          isBatchTool: true,
+        })
+      ) {
+        return;
+      }
       const docs = await Promise.all(
         validPdfs.map(async (f) => ({
           name: f.name,
@@ -207,7 +227,7 @@ export function MergePdfPage() {
       );
       await appendRawDocuments(docs);
     },
-    [appendRawDocuments]
+    [appendRawDocuments, validateFiles]
   );
 
   useEffect(() => {
@@ -285,6 +305,7 @@ export function MergePdfPage() {
 
   const handleMerge = async () => {
     if (items.length < 2) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(6);
     setStatusText('Đang chuẩn bị gộp tệp PDF...');
@@ -294,6 +315,10 @@ export function MergePdfPage() {
         setStatusText(text);
       });
       setResult(merged);
+      recordSuccess(
+        `${items[0].fileName} (+${items.length - 1} tệp)`,
+        items.reduce((acc, it) => acc + it.fileSize, 0)
+      );
       setStage('done');
     } catch (err) {
       console.error('Merge error:', err);

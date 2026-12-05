@@ -28,6 +28,7 @@ import {
 } from '../utils/pdfProtector';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -35,6 +36,12 @@ import { ProcessingView } from '../components/ProcessingView';
 
 export function ProtectPdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('protect-pdf');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
@@ -84,6 +91,7 @@ export function ProtectPdfPage() {
         const pdfDoc = await PDFDocument.load(bytes);
         const totalPages = pdfDoc.getPageCount();
         if (totalPages < 1) throw new Error('Tệp PDF không có trang nào.');
+        if (!validatePageCount(totalPages)) return;
 
         const proxy = await loadPdfProxy(bytes);
         cleanupDoc();
@@ -105,7 +113,7 @@ export function ProtectPdfPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -117,10 +125,11 @@ export function ProtectPdfPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -161,6 +170,7 @@ export function ProtectPdfPage() {
 
   const handleProtect = async () => {
     if (!docMeta || validationError) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(5);
     setStatusText('Đang chuẩn bị mã hóa tài liệu PDF...');
@@ -176,6 +186,7 @@ export function ProtectPdfPage() {
         }
       );
       setResult(res);
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Protect PDF error:', err);

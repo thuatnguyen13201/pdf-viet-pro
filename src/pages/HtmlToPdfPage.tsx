@@ -19,9 +19,12 @@ import {
   SAMPLE_INVOICE_HTML,
 } from '../utils/htmlToPdf';
 import { cn } from '../utils/cn';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { ProcessingView } from '../components/ProcessingView';
 
 export function HtmlToPdfPage() {
+  const { validateFiles, validateBeforeProcess, recordSuccess } =
+    useUploadValidator('html-to-pdf');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<'editor' | 'processing' | 'done'>('editor');
@@ -50,6 +53,7 @@ export function HtmlToPdfPage() {
       setErrorMessage('Vui lòng chọn tệp định dạng .HTML hoặc .HTM.');
       return;
     }
+    if (!validateFiles([file])) return;
     setErrorMessage(null);
     const text = await file.text();
     setHtmlCode(text);
@@ -62,6 +66,7 @@ export function HtmlToPdfPage() {
       setErrorMessage('Vui lòng nhập hoặc tải lên mã nguồn HTML để chuyển đổi.');
       return;
     }
+    if (!validateBeforeProcess()) return;
     setErrorMessage(null);
     setStep('processing');
     setProgress(10);
@@ -80,6 +85,7 @@ export function HtmlToPdfPage() {
         name: `${uploadedFileName}.pdf`,
         blob,
       });
+      recordSuccess(`${uploadedFileName}.html`, blob.size);
       setStep('done');
     } catch (err) {
       console.error('HTML to PDF error:', err);

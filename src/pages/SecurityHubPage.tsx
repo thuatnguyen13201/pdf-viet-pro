@@ -2,10 +2,12 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, ShieldCheck } from 'lucide-react';
 import { PDF_TOOLS } from '../data/tools';
+import { useSystemConfig } from '../context/SystemConfigContext';
 import { ToolIcon } from '../components/ToolIcon';
 import { cn } from '../utils/cn';
 
 export function SecurityHubPage() {
+  const { getToolConfig, getToolDisplayBadge } = useSystemConfig();
   const securityTools = PDF_TOOLS.filter((t) => t.category === 'security');
 
   return (
@@ -38,60 +40,83 @@ export function SecurityHubPage() {
         </div>
 
         <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2">
-          {securityTools.map((tool) => (
-            <Link
-              key={tool.id}
-              to={tool.route}
-              className={cn(
-                'group flex flex-col justify-between rounded-3xl border border-slate-200/85 bg-white p-6 shadow-xs transition-all hover:-translate-y-1 hover:shadow-lg',
-                tool.hoverBorder
-              )}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div
-                    className={cn(
-                      'flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-105',
-                      tool.iconBg,
-                      tool.iconText
+          {securityTools.map((tool) => {
+            const cfg = getToolConfig(tool.id);
+            const dynBadge = getToolDisplayBadge(tool);
+            return (
+              <Link
+                key={tool.id}
+                to={tool.route}
+                className={cn(
+                  'group flex flex-col justify-between rounded-3xl border border-slate-200/85 bg-white p-6 shadow-xs transition-all hover:-translate-y-1 hover:shadow-lg',
+                  tool.hoverBorder,
+                  !cfg.enabled && 'bg-slate-50/90 opacity-75'
+                )}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div
+                      className={cn(
+                        'flex h-12 w-12 items-center justify-center rounded-2xl transition-transform group-hover:scale-105',
+                        tool.iconBg,
+                        tool.iconText
+                      )}
+                    >
+                      <ToolIcon name={tool.iconName} className="h-6 w-6" />
+                    </div>
+                    {!cfg.enabled ? (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200/70">
+                        Đang bảo trì
+                      </span>
+                    ) : (
+                      dynBadge && (
+                        <span
+                          className={cn(
+                            'rounded-full px-2.5 py-1 text-[11px] font-bold ring-1',
+                            dynBadge.type === 'popular' &&
+                              'bg-rose-50 text-[#E5322D] ring-rose-200/70',
+                            dynBadge.type === 'new' &&
+                              'bg-emerald-50 text-emerald-700 ring-emerald-200/70',
+                            dynBadge.type === 'member-only' &&
+                              'bg-indigo-50 text-indigo-700 ring-indigo-200/70'
+                          )}
+                        >
+                          {dynBadge.label}
+                        </span>
+                      )
                     )}
-                  >
-                    <ToolIcon name={tool.iconName} className="h-6 w-6" />
                   </div>
-                  {tool.badge && (
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-200/70">
-                      {tool.badge}
-                    </span>
+
+                  <h2 className="mt-4 text-lg font-extrabold text-slate-900 group-hover:text-[#E5322D]">
+                    {tool.name}
+                  </h2>
+                  <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                    {tool.description}
+                  </p>
+
+                  {tool.highlights && (
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {tool.highlights.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-lg border border-slate-200/70 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
 
-                <h2 className="mt-4 text-lg font-extrabold text-slate-900 group-hover:text-[#E5322D]">
-                  {tool.name}
-                </h2>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                  {tool.description}
-                </p>
-
-                {tool.highlights && (
-                  <div className="mt-4 flex flex-wrap gap-1.5">
-                    {tool.highlights.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-lg border border-slate-200/70 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs font-bold text-[#E5322D]">
-                <span>Mở công cụ ngay</span>
-                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-              </div>
-            </Link>
-          ))}
+                <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs font-bold text-[#E5322D]">
+                  <span>
+                    {cfg.enabled ? 'Mở công cụ ngay' : 'Đang bảo trì'}
+                  </span>
+                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </motion.div>
     </div>

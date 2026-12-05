@@ -25,6 +25,7 @@ import {
 } from '../utils/pdfToWord';
 import { generateTextSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageThumbnail } from '../components/PageThumbnail';
@@ -32,6 +33,12 @@ import { ProcessingView } from '../components/ProcessingView';
 
 export function PdfToWordPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('pdf-to-word');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
 
@@ -84,6 +91,9 @@ export function PdfToWordPage() {
         if (totalPages < 1) {
           throw new Error('Tệp PDF không có trang nào.');
         }
+        if (!validatePageCount(totalPages)) {
+          return;
+        }
 
         const [proxy, pagesText] = await Promise.all([
           loadPdfProxy(bytes),
@@ -109,7 +119,7 @@ export function PdfToWordPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -121,10 +131,11 @@ export function PdfToWordPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -163,6 +174,7 @@ export function PdfToWordPage() {
 
   const handleExportDocx = async () => {
     if (!docMeta) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(25);
     setStatusText('Đang tái cấu trúc các đoạn văn bản...');
@@ -182,6 +194,7 @@ export function PdfToWordPage() {
         wordCount: totalWords,
         pageCount: docMeta.totalPages,
       });
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Build DOCX error:', err);

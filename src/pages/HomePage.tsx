@@ -11,6 +11,9 @@ import {
   Zap,
   Layers,
   AlertCircle,
+  Megaphone,
+  Wrench,
+  Lock,
 } from 'lucide-react';
 import {
   PDF_TOOLS,
@@ -20,6 +23,7 @@ import {
   type ToolDefinition,
 } from '../data/tools';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useSystemConfig } from '../context/SystemConfigContext';
 import { cn } from '../utils/cn';
 import { ToolIcon } from '../components/ToolIcon';
 import { SmartDropModal } from '../components/SmartDropModal';
@@ -27,6 +31,7 @@ import { SmartDropModal } from '../components/SmartDropModal';
 export function HomePage() {
   const navigate = useNavigate();
   const { setPendingFiles } = usePendingFiles();
+  const { config, getToolConfig, getToolDisplayBadge } = useSystemConfig();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -103,6 +108,8 @@ export function HomePage() {
     navigate(tool.route);
   };
 
+  const { siteSettings } = config;
+
   return (
     <div className="bg-dot-pattern relative min-h-[calc(100vh-4rem)]">
       {/* Subtle Coral Ambient Glow */}
@@ -110,6 +117,26 @@ export function HomePage() {
         aria-hidden="true"
         className="pointer-events-none absolute top-0 left-1/2 h-[380px] w-[780px] -translate-x-1/2 rounded-full bg-gradient-to-b from-rose-200/35 via-rose-100/15 to-transparent blur-3xl"
       />
+
+      {/* Dynamic System Announcement Banner */}
+      {siteSettings.bannerEnabled && siteSettings.bannerText.trim() && (
+        <div className="relative z-10 mx-auto max-w-[1320px] px-4 pt-5 sm:px-6 lg:px-8">
+          <div
+            className={cn(
+              'flex items-center justify-center gap-2.5 rounded-2xl border px-4 py-2.5 text-center text-xs font-semibold shadow-2xs sm:text-sm',
+              siteSettings.bannerTone === 'promo' &&
+                'border-rose-200 bg-rose-50/90 text-[#B91C1C]',
+              siteSettings.bannerTone === 'info' &&
+                'border-indigo-200 bg-indigo-50/90 text-indigo-800',
+              siteSettings.bannerTone === 'warning' &&
+                'border-amber-300 bg-amber-50/95 text-amber-900'
+            )}
+          >
+            <Megaphone className="h-4 w-4 shrink-0" />
+            <span>{siteSettings.bannerText}</span>
+          </div>
+        </div>
+      )}
 
       {/* Hero Section */}
       <section className="relative z-10 mx-auto max-w-[1320px] px-4 pt-10 pb-8 sm:px-6 lg:px-8 lg:pt-14">
@@ -133,8 +160,7 @@ export function HomePage() {
           </h1>
 
           <p className="mt-4 text-base leading-relaxed text-slate-600 sm:text-lg">
-            Gộp, cắt tách, tổ chức trang và nén tệp PDF siêu tốc ngay trên trình
-            duyệt của bạn. Không cần cài đặt, không tải dữ liệu lên máy chủ.
+            {siteSettings.slogan}
           </p>
 
           {/* Instant Tool Search + Smart Drop Strip */}
@@ -229,7 +255,11 @@ export function HomePage() {
                   {active && (
                     <motion.span
                       layoutId="hub-category-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      transition={{
+                        type: 'spring',
+                        stiffness: 420,
+                        damping: 32,
+                      }}
                       className="absolute inset-0 rounded-xl bg-[#E5322D] shadow-sm shadow-rose-500/25"
                     />
                   )}
@@ -263,8 +293,11 @@ export function HomePage() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {filteredTools.map((tool, idx) => {
+              const toolCfg = getToolConfig(tool.id);
+              const dynBadge = getToolDisplayBadge(tool);
+              const isEnabled = toolCfg.enabled;
               const isFeatured =
-                tool.available &&
+                isEnabled &&
                 (tool.id === 'merge' || tool.id === 'split') &&
                 selectedCategory === 'all' &&
                 !searchQuery;
@@ -276,13 +309,13 @@ export function HomePage() {
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: Math.min(idx * 0.03, 0.25) }}
-                  whileHover={{ y: -4 }}
+                  whileHover={isEnabled ? { y: -4 } : undefined}
                   onClick={() => navigate(tool.route)}
                   className={cn(
                     'group relative flex cursor-pointer flex-col justify-between rounded-3xl border border-slate-200/85 bg-white p-6 text-left shadow-[0_6px_24px_-10px_rgba(15,23,42,0.06)] transition-all hover:shadow-[0_20px_40px_-15px_rgba(15,23,42,0.12)]',
                     tool.hoverBorder,
                     isFeatured && 'lg:col-span-2',
-                    !tool.available && 'bg-white/80'
+                    !isEnabled && 'bg-slate-50/90 opacity-75'
                   )}
                 >
                   <div>
@@ -297,20 +330,30 @@ export function HomePage() {
                         <ToolIcon name={tool.iconName} className="h-6 w-6" />
                       </div>
 
-                      {tool.badge && (
-                        <span
-                          className={cn(
-                            'rounded-full px-2.5 py-1 text-[11px] font-bold',
-                            tool.badge === 'Phổ biến' &&
-                              'bg-rose-50 text-[#E5322D] ring-1 ring-rose-200/70',
-                            tool.badge === 'Mới' &&
-                              'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70',
-                            tool.badge === 'Sắp ra mắt' &&
-                              'bg-slate-100 text-slate-500'
-                          )}
-                        >
-                          {tool.badge}
+                      {!isEnabled ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200/80">
+                          <Wrench className="h-3 w-3" />
+                          <span>Đang bảo trì</span>
                         </span>
+                      ) : (
+                        dynBadge && (
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold',
+                              dynBadge.type === 'popular' &&
+                                'bg-rose-50 text-[#E5322D] ring-1 ring-rose-200/70',
+                              dynBadge.type === 'new' &&
+                                'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70',
+                              dynBadge.type === 'member-only' &&
+                                'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70'
+                            )}
+                          >
+                            {dynBadge.type === 'member-only' && (
+                              <Lock className="h-3 w-3" />
+                            )}
+                            <span>{dynBadge.label}</span>
+                          </span>
+                        )
                       )}
                     </div>
 
@@ -341,10 +384,12 @@ export function HomePage() {
                     <span
                       className={cn(
                         'inline-flex items-center gap-1 transition-transform group-hover:translate-x-0.5',
-                        tool.available ? 'text-[#E5322D]' : 'text-slate-400'
+                        isEnabled ? 'text-[#E5322D]' : 'text-amber-700'
                       )}
                     >
-                      <span>{tool.available ? 'Mở công cụ' : 'Xem lộ trình'}</span>
+                      <span>
+                        {isEnabled ? 'Mở công cụ' : 'Tạm khóa bảo trì'}
+                      </span>
                       <ArrowRight className="h-3.5 w-3.5" />
                     </span>
                   </div>
@@ -365,7 +410,8 @@ export function HomePage() {
                 Riêng tư 100% trên trình duyệt
               </p>
               <p className="text-xs text-slate-500">
-                Tài liệu được xử lý cục bộ bằng WebAssembly/JS, không gửi đi đâu.
+                Tài liệu được xử lý cục bộ bằng WebAssembly/JS, không gửi đi
+                đâu.
               </p>
             </div>
           </div>
@@ -409,7 +455,7 @@ export function HomePage() {
               Thả file PDF vào đây
             </p>
             <p className="text-sm text-slate-500">
-              PDF VIỆT PRO sẽ gợi ý công cụ phù hợp ngay lập tức
+              {siteSettings.siteName} sẽ gợi ý công cụ phù hợp ngay lập tức
             </p>
           </div>
         </div>

@@ -31,6 +31,7 @@ import {
 } from '../utils/pdfWatermark';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { ProcessingView } from '../components/ProcessingView';
@@ -44,6 +45,12 @@ const WATERMARK_COLORS = [
 
 export function WatermarkPdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('watermark-pdf');
   const filePickerRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const pdfProxyRef = useRef<pdfjsLib.PDFDocumentProxy | null>(null);
@@ -111,6 +118,7 @@ export function WatermarkPdfPage() {
         const pdfDoc = await PDFDocument.load(bytes);
         const totalPages = pdfDoc.getPageCount();
         if (totalPages < 1) throw new Error('Tệp PDF không có trang nào.');
+        if (!validatePageCount(totalPages)) return;
 
         const proxy = await loadPdfProxy(bytes);
         cleanupDoc();
@@ -131,7 +139,7 @@ export function WatermarkPdfPage() {
         setIsLoading(false);
       }
     },
-    [cleanupDoc]
+    [cleanupDoc, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -143,10 +151,11 @@ export function WatermarkPdfPage() {
         setErrorMessage('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
       const bytes = new Uint8Array(await file.arrayBuffer());
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   useEffect(() => {
@@ -186,6 +195,7 @@ export function WatermarkPdfPage() {
     if (!docMeta) return;
     if (wmType === 'text' && !text.trim()) return;
     if (wmType === 'image' && !imageDataUrl) return;
+    if (!validateBeforeProcess()) return;
 
     setStage('processing');
     setProgress(5);
@@ -211,6 +221,7 @@ export function WatermarkPdfPage() {
         }
       );
       setResult(res);
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Apply watermark error:', err);

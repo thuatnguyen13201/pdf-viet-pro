@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { FileText, X, ArrowRight, Sparkles } from 'lucide-react';
 import { LIVE_TOOLS, type ToolDefinition } from '../data/tools';
+import { useSystemConfig } from '../context/SystemConfigContext';
 import { formatBytes } from '../utils/pageParser';
 import { cn } from '../utils/cn';
 import { ToolIcon } from './ToolIcon';
@@ -16,6 +17,7 @@ export function SmartDropModal({
   onClose,
   onSelectTool,
 }: SmartDropModalProps) {
+  const { getToolConfig, getToolDisplayBadge } = useSystemConfig();
   const isOpen = files.length > 0;
   const totalSize = files.reduce((acc, f) => acc + f.size, 0);
   const isMulti = files.length > 1;
@@ -77,8 +79,10 @@ export function SmartDropModal({
             </div>
 
             {/* Suggested Tools Grid */}
-            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="mt-6 grid max-h-[55vh] grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
               {LIVE_TOOLS.filter((t) => t.acceptsPdf).map((tool) => {
+                const cfg = getToolConfig(tool.id);
+                const badge = getToolDisplayBadge(tool);
                 const recommendedForMulti = isMulti && tool.supportsMultiFile;
                 const singleNote = isMulti && !tool.supportsMultiFile;
 
@@ -86,9 +90,10 @@ export function SmartDropModal({
                   <button
                     key={tool.id}
                     type="button"
+                    disabled={!cfg.enabled}
                     onClick={() => onSelectTool(tool)}
                     className={cn(
-                      'group flex cursor-pointer items-start gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md',
+                      'group flex cursor-pointer items-start gap-3.5 rounded-2xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0',
                       tool.hoverBorder,
                       recommendedForMulti && 'border-rose-200 bg-rose-50/25'
                     )}
@@ -113,16 +118,28 @@ export function SmartDropModal({
                       <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-500">
                         {tool.description}
                       </p>
-                      {recommendedForMulti && (
-                        <span className="mt-2 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-[#E5322D]">
-                          Phù hợp nhiều tệp
-                        </span>
-                      )}
-                      {singleNote && (
-                        <span className="mt-2 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                          Sử dụng tệp đầu tiên
-                        </span>
-                      )}
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {!cfg.enabled && (
+                          <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                            Đang bảo trì
+                          </span>
+                        )}
+                        {cfg.enabled && badge?.type === 'member-only' && (
+                          <span className="inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                            Chỉ dành cho Thành viên
+                          </span>
+                        )}
+                        {cfg.enabled && recommendedForMulti && (
+                          <span className="inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-[#E5322D]">
+                            Phù hợp nhiều tệp
+                          </span>
+                        )}
+                        {cfg.enabled && singleNote && (
+                          <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                            Sử dụng tệp đầu tiên
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </button>
                 );

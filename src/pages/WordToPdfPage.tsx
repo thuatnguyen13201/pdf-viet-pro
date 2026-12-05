@@ -22,9 +22,12 @@ import {
   parseDocxToHtml,
 } from '../utils/wordToPdf';
 import { cn } from '../utils/cn';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { ProcessingView } from '../components/ProcessingView';
 
 export function WordToPdfPage() {
+  const { validateFiles, validateBeforeProcess, recordSuccess } =
+    useUploadValidator('word-to-pdf');
   const inputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<AppStage>('upload');
 
@@ -97,10 +100,11 @@ export function WordToPdfPage() {
         setErrorMessage('Vui lòng chọn tệp Microsoft Word có đuôi .DOCX.');
         return;
       }
+      if (!validateFiles([file])) return;
       const buffer = await file.arrayBuffer();
       await loadDocxBuffer(buffer, file.name, file.size);
     },
-    [loadDocxBuffer]
+    [loadDocxBuffer, validateFiles]
   );
 
   useEffect(() => {
@@ -156,6 +160,7 @@ export function WordToPdfPage() {
 
   const handleConvertToPdf = async () => {
     if (!docInfo) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(10);
     setStatusText('Đang chuẩn bị chuyển đổi Word sang PDF...');
@@ -172,6 +177,7 @@ export function WordToPdfPage() {
         name: `${docInfo.baseName}.pdf`,
         blob,
       });
+      recordSuccess(docInfo.fileName, docInfo.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Word to PDF export error:', err);

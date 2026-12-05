@@ -20,6 +20,7 @@ import { loadPdfProxy, ThumbnailRenderQueue } from '../utils/pdfRenderer';
 import { splitPdfDocument } from '../utils/pdfSplitter';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { HeroUpload } from '../components/HeroUpload';
 import { PageGrid } from '../components/PageGrid';
 import { SettingsSidebar } from '../components/SettingsSidebar';
@@ -39,6 +40,12 @@ function createInitialRanges(totalPages: number): PageRange[] {
 
 export function SplitPdfPage() {
   const { consumePendingFiles } = usePendingFiles();
+  const {
+    validateFiles,
+    validatePageCount,
+    validateBeforeProcess,
+    recordSuccess,
+  } = useUploadValidator('split');
   const [stage, setStage] = useState<AppStage>('upload');
   const [docMeta, setDocMeta] = useState<PdfDocumentMeta | null>(null);
   const [renderQueue, setRenderQueue] = useState<ThumbnailRenderQueue | null>(
@@ -98,6 +105,9 @@ export function SplitPdfPage() {
         if (totalPages < 1) {
           throw new Error('Tệp PDF không có trang nào.');
         }
+        if (!validatePageCount(totalPages)) {
+          return;
+        }
 
         const proxy = await loadPdfProxy(bytes);
 
@@ -142,7 +152,7 @@ export function SplitPdfPage() {
         setIsLoadingFile(false);
       }
     },
-    [cleanupCurrentDocument]
+    [cleanupCurrentDocument, validatePageCount]
   );
 
   const handleFileSelected = useCallback(
@@ -154,12 +164,13 @@ export function SplitPdfPage() {
         setUploadError('Vui lòng chọn tệp có định dạng .PDF hợp lệ.');
         return;
       }
+      if (!validateFiles([file])) return;
 
       const buffer = await file.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       await initializeFromBytes(bytes, file.name, file.size);
     },
-    [initializeFromBytes]
+    [initializeFromBytes, validateFiles]
   );
 
   // Auto-load file dropped on Homepage Smart Dropzone
@@ -307,6 +318,7 @@ export function SplitPdfPage() {
 
   const handleExecuteSplit = async () => {
     if (!docMeta || !plan.isValid || plan.outputGroups.length === 0) return;
+    if (!validateBeforeProcess()) return;
 
     setStage('processing');
     setProgress(5);
@@ -324,6 +336,7 @@ export function SplitPdfPage() {
         }
       );
       setResultFiles(files);
+      recordSuccess(docMeta.fileName, docMeta.fileSize);
       setStage('done');
     } catch (err) {
       console.error('Split error:', err);

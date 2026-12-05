@@ -24,9 +24,12 @@ import {
   type ParsedSlide,
 } from '../utils/pptxToPdf';
 import { cn } from '../utils/cn';
+import { useUploadValidator } from '../hooks/useUploadValidator';
 import { ProcessingView } from '../components/ProcessingView';
 
 export function PowerPointToPdfPage() {
+  const { validateFiles, validateBeforeProcess, recordSuccess } =
+    useUploadValidator('pptx-to-pdf');
   const inputRef = useRef<HTMLInputElement>(null);
   const [stage, setStage] = useState<AppStage>('upload');
 
@@ -89,10 +92,11 @@ export function PowerPointToPdfPage() {
         setErrorMessage('Vui lòng chọn tệp PowerPoint có định dạng .PPTX.');
         return;
       }
+      if (!validateFiles([file])) return;
       const buffer = await file.arrayBuffer();
       await loadBuffer(buffer, file.name, file.size);
     },
-    [loadBuffer]
+    [loadBuffer, validateFiles]
   );
 
   useEffect(() => {
@@ -148,6 +152,7 @@ export function PowerPointToPdfPage() {
 
   const handleConvert = async () => {
     if (!docInfo) return;
+    if (!validateBeforeProcess()) return;
     setStage('processing');
     setProgress(8);
     setStatusText('Đang chuẩn bị chuyển đổi PowerPoint sang PDF...');
@@ -161,6 +166,7 @@ export function PowerPointToPdfPage() {
         }
       );
       setPdfResult({ name: `${docInfo.baseName}.pdf`, blob });
+      recordSuccess(docInfo.fileName, docInfo.fileSize);
       setStage('done');
     } catch (err) {
       console.error('PPTX to PDF error:', err);
