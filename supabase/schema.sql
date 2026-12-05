@@ -179,9 +179,36 @@ create policy "Only admins can delete activity logs"
   using (public.is_admin());
 
 -- =====================================================================
--- 7. CẤP QUYỀN QUẢN TRỊ VIÊN (ADMIN)
--- Sau khi bạn đăng nhập bằng Google hoặc đăng ký email của mình trên web,
--- thay email của bạn vào dòng dưới rồi bôi đen chạy riêng dòng UPDATE này:
+-- 7. QUYỀN TRUY CẬP SCHEMA / BẢNG & ĐỒNG BỘ USER CŨ SANG PROFILES
+-- =====================================================================
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select on public.system_config to anon, authenticated;
+grant insert, update, delete on public.system_config to authenticated;
+grant insert, select, delete on public.activity_logs to anon, authenticated;
+grant execute on function public.is_admin() to anon, authenticated;
+
+insert into public.profiles (id, name, email, avatar_url, role, status)
+select
+  u.id,
+  coalesce(
+    u.raw_user_meta_data ->> 'full_name',
+    u.raw_user_meta_data ->> 'name',
+    split_part(coalesce(u.email, 'Thanh_vien'), '@', 1)
+  ),
+  coalesce(u.email, ''),
+  coalesce(
+    u.raw_user_meta_data ->> 'avatar_url',
+    u.raw_user_meta_data ->> 'picture'
+  ),
+  'member',
+  'active'
+from auth.users u
+on conflict (id) do nothing;
+
+-- =====================================================================
+-- 8. CẤP QUYỀN QUẢN TRỊ VIÊN (ADMIN)
+-- Thay email của bạn vào dòng dưới rồi bôi đen chạy riêng dòng UPDATE này:
 --
--- update public.profiles set role = 'admin' where email = 'email_cua_ban@gmail.com';
+-- update public.profiles set role = 'admin' where lower(email) = lower('email_cua_ban@gmail.com');
 -- =====================================================================

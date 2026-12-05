@@ -104,13 +104,17 @@ interface SupabaseProfileRow {
 }
 
 function mapSupabaseProfile(row: SupabaseProfileRow): UserAccount {
+  const normalizedRole =
+    typeof row.role === 'string' ? row.role.trim().toLowerCase() : 'member';
+  const normalizedStatus =
+    typeof row.status === 'string' ? row.status.trim().toLowerCase() : 'active';
   return {
     id: row.id,
     name: row.name || 'Thành viên',
     email: row.email,
     avatarUrl: row.avatar_url ?? null,
-    role: row.role === 'admin' ? 'admin' : 'member',
-    status: row.status === 'locked' ? 'locked' : 'active',
+    role: normalizedRole === 'admin' ? 'admin' : 'member',
+    status: normalizedStatus === 'locked' ? 'locked' : 'active',
     createdAt: row.created_at,
     totalUses: Number(row.total_uses) || 0,
     dailyUses:
@@ -159,6 +163,7 @@ interface AuthContextValue {
   role: UserRole;
   isCloudAuth: boolean;
   isPasswordRecovery: boolean;
+  profileSyncError: string | null;
   todayKey: string;
   dailyUsed: number;
   dailyLimit: number | null;
@@ -173,6 +178,7 @@ interface AuthContextValue {
     password: string
   ) => Promise<AuthActionResult>;
   logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
   requestPasswordReset: (email: string) => Promise<AuthActionResult>;
   updatePassword: (newPassword: string) => Promise<AuthActionResult>;
   // Admin user management
@@ -219,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Cloud mode states
   const [cloudUser, setCloudUser] = useState<UserAccount | null>(null);
   const [cloudUsers, setCloudUsers] = useState<UserAccount[]>([]);
+  const [profileSyncError, setProfileSyncError] = useState<string | null>(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
     try {
       return (
@@ -278,22 +285,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (authUser: SupabaseAuthUser) => {
       if (!supabase) return;
       const client = supabase;
+      setProfileSyncError(null);
 
-      let { data: profileRow } = await client
+      let { data: profileRow, error: profileErr } = await client
         .from('profiles')
         .select('*')
         .eq('id', authUser.id)
         .maybeSingle();
 
       // Brief retry in case handle_new_user trigger finished just milliseconds later
-      if (!profileRow) {
-        await new Promise((r) => setTimeout(r, 350));
+      if (!profileRow && !profileErr) {
+        await new Promise((r) => setTimeout(r, 400));
         const retry = await client
           .from('profiles')
           .select('*')
           .eq('id', authUser.id)
           .maybeSingle();
         profileRow = retry.data;
+        profileErr = retry.error;
+      }
+
+      if (profileErr) {
+        setProfileSyncError(
+          `Lỗi đọc bảng profiles từ Supabase: ${profileErr.message}`
+        );
+      } else if (!profileRow) {
+        setProfileSyncError(
+          `Chưa tìm thấy hồ sơ trong bảng public.profiles cho tài khoản ${authUser.email ?? authUser.id}. Hãy chạy lại file supabase/schema.sql mới nhất trong SQL Editor.`
+        );
       }
 
       const mapped = profileRow
@@ -337,6 +356,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [refreshCloudLogs]
   );
 
+  const refreshProfile = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.auth.getUser();
+    if (data.user) {
+      await loadCloudProfileAndRoster(data.user);
+    }
+  }, [loadCloudProfileAndRoster]);
+
   // Supabase Auth session & OAuth callback listener
   useEffect(() => {
     if (!supabase) return;
@@ -357,11 +384,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === 'SIGNED_OUT') {
         setCloudUser(null);
         setCloudUsers([]);
+        setProfileSyncError(null);
         setIsPasswordRecovery(false);
         return;
       }
       if (session?.user) {
-        void loadCloudProfileAndRoster(session.user);
+        const sessionUser = session.user;
+        // Defer query outside onAuthStateChange callback to avoid GoTrue lock contention
+        window.setTimeout(() => {
+          if (mounted) {
+            void loadCloudProfileAndRoster(sessionUser);
+          }
+        }, 0);
       }
     });
 
@@ -865,6 +899,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role,
       isCloudAuth,
       isPasswordRecovery,
+      profileSyncError,
       todayKey,
       dailyUsed,
       dailyLimit,
@@ -874,6 +909,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithGoogle,
       register,
       logout,
+      refreshProfile,
       requestPasswordReset,
       updatePassword,
       updateUserRole,
@@ -900,6 +936,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role,
       isCloudAuth,
       isPasswordRecovery,
+      profileSyncError,
       todayKey,
       dailyUsed,
       dailyLimit,
@@ -909,6 +946,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithGoogle,
       register,
       logout,
+      refreshProfile,
       requestPasswordReset,
       updatePassword,
       updateUserRole,

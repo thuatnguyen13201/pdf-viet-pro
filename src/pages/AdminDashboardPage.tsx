@@ -332,10 +332,13 @@ export function AdminDashboardPage() {
     users,
     currentUser,
     role,
+    isCloudAuth,
+    profileSyncError,
     todayKey,
     updateUserRole,
     toggleUserLock,
     openAuthModal,
+    refreshProfile,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
@@ -343,6 +346,7 @@ export function AdminDashboardPage() {
   const [toolSearch, setToolSearch] = useState('');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [userActionError, setUserActionError] = useState<string | null>(null);
+  const [isRefreshingRole, setIsRefreshingRole] = useState(false);
 
   // Sync draft when external changes occur (like tool toggles or reset)
   useEffect(() => {
@@ -453,15 +457,69 @@ export function AdminDashboardPage() {
             người dùng.
           </p>
 
+          {currentUser && (
+            <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left text-xs text-slate-700">
+              <p>
+                Bạn đang đăng nhập với tài khoản:{' '}
+                <strong className="text-slate-900">{currentUser.email}</strong>{' '}
+                (Vai trò hiện tại: <strong>Thành viên</strong>)
+              </p>
+
+              {profileSyncError && (
+                <p className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 font-semibold text-rose-700">
+                  {profileSyncError}
+                </p>
+              )}
+
+              {isCloudAuth && (
+                <div className="mt-2.5 space-y-2">
+                  <p className="text-[11px] text-slate-500">
+                    Nếu bạn vừa chạy lệnh SQL cấp quyền Admin cho email này,
+                    hãy bấm nút tải lại quyền bên dưới hoặc kiểm tra xem câu
+                    lệnh SQL đã chạy đúng email này chưa:
+                  </p>
+                  <pre className="overflow-x-auto rounded-xl bg-slate-900 p-2.5 text-[11px] text-emerald-300">
+                    {`update public.profiles set role = 'admin' where lower(email) = lower('${currentUser.email}');`}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
-            <button
-              type="button"
-              onClick={() => openAuthModal('login')}
-              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-rose-500/25 hover:bg-[#d32823]"
-            >
-              <Lock className="h-4 w-4" />
-              <span>Đăng nhập tài khoản Admin</span>
-            </button>
+            {currentUser && isCloudAuth ? (
+              <button
+                type="button"
+                disabled={isRefreshingRole}
+                onClick={async () => {
+                  setIsRefreshingRole(true);
+                  try {
+                    await refreshProfile();
+                  } finally {
+                    setIsRefreshingRole(false);
+                  }
+                }}
+                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-rose-500/25 hover:bg-[#d32823] disabled:opacity-60"
+              >
+                <RotateCcw
+                  className={cn('h-4 w-4', isRefreshingRole && 'animate-spin')}
+                />
+                <span>
+                  {isRefreshingRole
+                    ? 'Đang kiểm tra quyền...'
+                    : 'Tải lại quyền từ Supabase'}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E5322D] px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-rose-500/25 hover:bg-[#d32823]"
+              >
+                <Lock className="h-4 w-4" />
+                <span>Đăng nhập tài khoản Admin</span>
+              </button>
+            )}
           </div>
 
           <div className="mt-5">
