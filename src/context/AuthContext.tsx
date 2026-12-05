@@ -12,6 +12,7 @@ import {
   ADMIN_ALIAS_EMAIL,
   isSupabaseConfigured,
   supabase,
+  supabaseConfigError,
 } from '../lib/supabase';
 import { useSystemConfig } from './SystemConfigContext';
 import type {
@@ -478,7 +479,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return {
         ok: false,
         message:
-          'Đăng nhập bằng Google cần kết nối Supabase OAuth. Hãy điền VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY theo hướng dẫn trong tệp SUPABASE_SETUP.md.',
+          supabaseConfigError ??
+          'Đăng nhập bằng Google cần kết nối Supabase OAuth. Hãy điền VITE_SUPABASE_URL (dạng https://<ref>.supabase.co) & VITE_SUPABASE_ANON_KEY theo hướng dẫn trong tệp SUPABASE_SETUP.md.',
       };
     }
 
@@ -656,6 +658,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return {
         ok: false,
         message:
+          supabaseConfigError ??
           'Gửi email đặt lại mật khẩu thật yêu cầu kết nối Supabase Auth (biến môi trường VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY trong SUPABASE_SETUP.md). Nếu bạn dùng tài khoản Admin cục bộ mặc định: tài khoản "admin", mật khẩu "Admin@123".',
       };
     },

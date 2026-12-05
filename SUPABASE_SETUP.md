@@ -32,12 +32,15 @@ Vào **Supabase → Authentication → URL Configuration**:
 *(Lưu ý: Supabase cung cấp sẵn gửi email Quên mật khẩu miễn phí ở mức thử nghiệm 2–4 email/giờ. Khi public đông người dùng, bạn có thể gắn Custom SMTP miễn phí của Gmail App Password hoặc Resend trong **Authentication → SMTP Settings**).*
 
 ## Bước 5: Dán 2 khóa vào biến môi trường
-Trong **Supabase → Project Settings → API**, lấy:
-- `Project URL` → dán vào `VITE_SUPABASE_URL`
-- `anon` / `public` key → dán vào `VITE_SUPABASE_ANON_KEY`
+Trong **Supabase → Project Settings → API** (hoặc **Data API / API Keys**), lấy đúng 2 giá trị sau:
+- **Project URL** → dán vào `VITE_SUPABASE_URL`
+  - ✅ **Đúng:** `https://abcdefghijklmno.supabase.co` *(không thêm `/auth/v1/callback` hay bất kỳ đường dẫn nào phía sau)*
+  - ❌ **Sai:** `https://abcdefghijklmno.supabase.co/auth/v1/callback` hoặc `https://supabase.com/dashboard/project/...` *(sẽ gây lỗi `Invalid path specified in request URL`)*
+- **anon / public key** (hoặc Publishable key) → dán vào `VITE_SUPABASE_ANON_KEY`
+  - ✅ **Đúng:** chuỗi dài bắt đầu bằng `eyJhbGci...` hoặc `sb_publishable_...` *(không có dấu ngoặc kép thừa)*
 
 - **Khi chạy trên máy (localhost):** Tạo file `.env` ở thư mục gốc dự án (copy từ `.env.example`) và điền 2 khóa vào, sau đó khởi động lại `npm run dev`.
-- **Khi deploy lên Vercel / Netlify / Cloudflare Pages:** Vào **Environment Variables** của dự án, thêm `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, rồi Redeploy.
+- **Khi deploy lên Vercel / Netlify / Cloudflare Pages:** Vào **Environment Variables** của dự án, thêm `VITE_SUPABASE_URL` và `VITE_SUPABASE_ANON_KEY`, rồi **bắt buộc bấm Redeploy** để Vite đóng gói biến môi trường mới vào bản build!
 
 ---
 
