@@ -31,13 +31,20 @@ import {
 } from '../utils/pdfSigner';
 import { generateSamplePdfBytes } from '../utils/samplePdf';
 import { usePendingFiles } from '../context/PendingFileContext';
+import { useAuth } from '../context/AuthContext';
 import { useUploadValidator } from '../hooks/useUploadValidator';
+import {
+  consumePendingSignatureForPdf,
+  getSavedSignaturesFromVault,
+  saveSignatureToVault,
+} from '../utils/signatureVault';
 import { cn } from '../utils/cn';
 import { HeroUpload } from '../components/HeroUpload';
 import { ProcessingView } from '../components/ProcessingView';
 import { SignatureModal } from '../components/SignatureModal';
 
 export function SignPdfPage() {
+  const { currentUser } = useAuth();
   const { consumePendingFiles } = usePendingFiles();
   const {
     validateFiles,
@@ -58,7 +65,10 @@ export function SignPdfPage() {
     new Map()
   );
 
-  const [savedSignatures, setSavedSignatures] = useState<SavedSignature[]>([]);
+  const [savedSignatures, setSavedSignatures] = useState<SavedSignature[]>(() => {
+    const pendingSig = consumePendingSignatureForPdf();
+    return pendingSig ? [pendingSig] : [];
+  });
   const [placements, setPlacements] = useState<PlacedSignature[]>([]);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -244,8 +254,25 @@ export function SignPdfPage() {
     setSelectedUid(uid);
   };
 
+  useEffect(() => {
+    if (!currentUser) return;
+    const vaulted = getSavedSignaturesFromVault(currentUser.id);
+    if (vaulted.length === 0) return;
+    setSavedSignatures((prev) => {
+      const ids = new Set(prev.map((p) => p.id));
+      const merged = [...prev];
+      for (const s of vaulted) {
+        if (!ids.has(s.id)) merged.push(s);
+      }
+      return merged;
+    });
+  }, [currentUser]);
+
   const handleCreateSignature = (sig: SavedSignature) => {
     setSavedSignatures((prev) => [sig, ...prev]);
+    if (currentUser) {
+      saveSignatureToVault(currentUser.id, sig);
+    }
     placeSignatureOnPage(sig, activePage);
   };
 
@@ -403,6 +430,17 @@ export function SignPdfPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
+            {savedSignatures.length > 0 && (
+              <div className="mx-auto max-w-2xl px-4 pt-6">
+                <div className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-center text-xs font-bold text-emerald-800 shadow-2xs">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>
+                    Đã nạp sẵn {savedSignatures.length} chữ ký vào kho cá nhân! Hãy
+                    tải tệp PDF lên để chèn ngay.
+                  </span>
+                </div>
+              </div>
+            )}
             <HeroUpload
               onFileSelected={handleFileSelected}
               onLoadSample={handleLoadSample}

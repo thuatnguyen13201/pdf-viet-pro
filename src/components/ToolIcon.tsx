@@ -16,6 +16,8 @@ import {
   PenTool,
   Unlock,
   Stamp,
+  Sparkles,
+  Feather,
 } from 'lucide-react';
 import type { ToolIconName } from '../data/tools';
 
@@ -60,5 +62,11 @@ export function ToolIcon({ name, className = 'h-5 w-5' }: ToolIconProps) {
       return <Hash className={className} />;
     case 'sign':
       return <PenTool className={className} />;
+    case 'sharpen':
+      return <Sparkles className={className} />;
+    case 'remove-bg':
+      return <Scissors className={className} />;
+    case 'signature-bold':
+      return <Feather className={className} />;
   }
 }

@@ -37,6 +37,9 @@ import { ConvertHubPage } from './pages/ConvertHubPage';
 import { SecurityHubPage } from './pages/SecurityHubPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { SharpenImagePage } from './pages/SharpenImagePage';
+import { RemoveBgPage } from './pages/RemoveBgPage';
+import { BoldSignaturePage } from './pages/BoldSignaturePage';
 
 const ROUTE_PREFIXES: Record<string, string> = {
   '/': 'Bộ công cụ xử lý PDF chuyên nghiệp trực tuyến',
@@ -62,6 +65,9 @@ const ROUTE_PREFIXES: Record<string, string> = {
   '/bao-mat-pdf': 'Chỉnh sửa & Bảo mật PDF',
   '/admin': 'Bảng điều khiển Quản trị viên',
   '/dat-lai-mat-khau': 'Đặt lại mật khẩu mới',
+  '/lam-net-anh': 'Làm nét & Khôi phục ảnh',
+  '/xoa-nen-anh': 'Xóa nền ảnh bằng AI',
+  '/lam-dam-chu-ky': 'Làm đậm & Tách nền chữ ký',
 };
 
 function RouteTitleUpdater() {
@@ -234,6 +240,30 @@ export function App() {
                     element={
                       <ToolGuard toolId="protect-pdf">
                         <ProtectPdfPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/lam-net-anh"
+                    element={
+                      <ToolGuard toolId="sharpen-image">
+                        <SharpenImagePage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/xoa-nen-anh"
+                    element={
+                      <ToolGuard toolId="remove-bg">
+                        <RemoveBgPage />
+                      </ToolGuard>
+                    }
+                  />
+                  <Route
+                    path="/lam-dam-chu-ky"
+                    element={
+                      <ToolGuard toolId="bold-signature">
+                        <BoldSignaturePage />
                       </ToolGuard>
                     }
                   />

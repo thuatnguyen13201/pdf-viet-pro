@@ -2,7 +2,13 @@ export type UserRole = 'guest' | 'member' | 'admin';
 
 export type UserStatus = 'active' | 'locked';
 
-export type ToolBadgeType = 'none' | 'popular' | 'new' | 'member-only';
+export type ToolBadgeType =
+  | 'none'
+  | 'popular'
+  | 'new'
+  | 'ai-new'
+  | 'utility'
+  | 'member-only';
 
 export type BannerTone = 'info' | 'promo' | 'warning';
 
@@ -53,7 +59,8 @@ export type ActivityCategory =
   | 'compress'
   | 'organize'
   | 'convert'
-  | 'security';
+  | 'security'
+  | 'image-studio';
 
 export interface ActivityLog {
   id: string;

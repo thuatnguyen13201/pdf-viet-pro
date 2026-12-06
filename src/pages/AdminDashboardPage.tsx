@@ -60,7 +60,7 @@ const ADMIN_TABS: Array<{
   {
     id: 'tools',
     label: 'Quản lý Công cụ',
-    subtitle: 'Bảo trì & gắn nhãn 18 tool',
+    subtitle: `Bảo trì & gắn nhãn ${PDF_TOOLS.length} tool`,
     icon: Wrench,
   },
   {
@@ -75,6 +75,8 @@ const BADGE_OPTIONS: Array<{ value: ToolBadgeType; label: string }> = [
   { value: 'none', label: 'Không' },
   { value: 'popular', label: 'Phổ biến' },
   { value: 'new', label: 'Mới' },
+  { value: 'ai-new', label: 'AI Mới' },
+  { value: 'utility', label: 'Tiện ích' },
   { value: 'member-only', label: 'Chỉ dành cho Thành viên' },
 ];
 
@@ -405,6 +407,7 @@ export function AdminDashboardPage() {
       { key: 'convert', label: 'Chuyển đổi', color: 'bg-blue-500' },
       { key: 'organize', label: 'Tổ chức trang', color: 'bg-indigo-500' },
       { key: 'security', label: 'Bảo mật & Ký', color: 'bg-violet-500' },
+      { key: 'image-studio', label: 'Chỉnh sửa ảnh', color: 'bg-sky-500' },
     ] as const;
 
     const counts: Record<string, number> = {};
@@ -600,7 +603,8 @@ export function AdminDashboardPage() {
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">
-                Quản lý giới hạn Khách/Thành viên, trạng thái 18 công cụ, người
+                Quản lý giới hạn Khách/Thành viên, trạng thái {PDF_TOOLS.length}{' '}
+                công cụ, người
                 dùng và nhật ký hệ thống.
               </p>
             </div>
@@ -1086,7 +1090,7 @@ export function AdminDashboardPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200/90 bg-white p-5 shadow-xs">
                   <div>
                     <h2 className="text-base font-extrabold text-slate-900">
-                      Quản lý 18 Công cụ PDF
+                      Quản lý {PDF_TOOLS.length} Công cụ PDF &amp; Chỉnh sửa ảnh
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
                       Đang hoạt động:{' '}

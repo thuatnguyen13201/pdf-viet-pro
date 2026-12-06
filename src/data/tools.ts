@@ -3,7 +3,8 @@ export type ToolCategory =
   | 'organize'
   | 'optimize'
   | 'convert'
-  | 'security';
+  | 'security'
+  | 'image-studio';
 
 export type ToolIconName =
   | 'merge'
@@ -22,7 +23,10 @@ export type ToolIconName =
   | 'unlock'
   | 'watermark'
   | 'page-numbers'
-  | 'sign';
+  | 'sign'
+  | 'sharpen'
+  | 'remove-bg'
+  | 'signature-bold';
 
 export interface ToolDefinition {
   id: string;
@@ -34,7 +38,7 @@ export interface ToolDefinition {
   category: Exclude<ToolCategory, 'all'>;
   categoryLabel: string;
   convertGroup?: 'to-pdf' | 'from-pdf';
-  badge?: 'Phổ biến' | 'Mới' | 'Sắp ra mắt';
+  badge?: 'Phổ biến' | 'Mới' | 'AI Mới' | 'Tiện ích' | 'Sắp ra mắt';
   available: boolean;
   iconName: ToolIconName;
   iconBg: string;
@@ -55,6 +59,7 @@ export const TOOL_CATEGORIES: Array<{
   { id: 'optimize', label: 'Tối ưu PDF' },
   { id: 'convert', label: 'Chuyển đổi PDF' },
   { id: 'security', label: 'Bảo mật & Chỉnh sửa' },
+  { id: 'image-studio', label: 'Chỉnh sửa ảnh' },
 ];
 
 export const PDF_TOOLS: ToolDefinition[] = [
@@ -447,6 +452,70 @@ export const PDF_TOOLS: ToolDefinition[] = [
     highlights: ['Đo độ mạnh mật khẩu', 'Khóa quyền in/copy', 'Mã hóa cục bộ'],
     supportsMultiFile: false,
     acceptsPdf: true,
+  },
+  // --- CHỈNH SỬA ẢNH / IMAGE STUDIO (3 tools) ---
+  {
+    id: 'sharpen-image',
+    slug: 'lam-net-anh',
+    route: '/lam-net-anh',
+    name: 'Làm nét ảnh',
+    shortName: 'Làm nét ảnh',
+    description:
+      'Khử mờ, tăng độ sắc nét chi tiết, khử nhiễu và nâng độ phân giải 2x cho ảnh tài liệu, sản phẩm hoặc chân dung.',
+    category: 'image-studio',
+    categoryLabel: 'Chỉnh sửa ảnh',
+    badge: 'AI Mới',
+    available: true,
+    iconName: 'sharpen',
+    iconBg: 'bg-sky-50',
+    iconText: 'text-sky-600',
+    hoverBorder: 'hover:border-sky-300',
+    keywords: ['lam net', 'khu mo', 'sharpen', 'anh mo', 'upscale', 'chinh sua anh'],
+    highlights: ['Unsharp Mask 3x3', 'So sánh Trước/Sau', 'Phóng to 2x'],
+    supportsMultiFile: false,
+    acceptsPdf: false,
+  },
+  {
+    id: 'remove-bg',
+    slug: 'xoa-nen-anh',
+    route: '/xoa-nen-anh',
+    name: 'Xóa nền ảnh',
+    shortName: 'Xóa nền ảnh',
+    description:
+      'AI tự động tách sạch chủ thể khỏi phông nền thành PNG trong suốt hoặc đổi nhanh nền trắng, nền xanh làm ảnh thẻ.',
+    category: 'image-studio',
+    categoryLabel: 'Chỉnh sửa ảnh',
+    badge: 'AI Mới',
+    available: true,
+    iconName: 'remove-bg',
+    iconBg: 'bg-fuchsia-50',
+    iconText: 'text-fuchsia-600',
+    hoverBorder: 'hover:border-fuchsia-300',
+    keywords: ['xoa nen', 'tach nen', 'remove background', 'png trong suot', 'anh the'],
+    highlights: ['AI chạy trình duyệt', 'Đổi nền tức thì', 'Làm mượt viền'],
+    supportsMultiFile: false,
+    acceptsPdf: false,
+  },
+  {
+    id: 'bold-signature',
+    slug: 'lam-dam-chu-ky',
+    route: '/lam-dam-chu-ky',
+    name: 'Làm đậm chữ ký',
+    shortName: 'Làm đậm chữ ký',
+    description:
+      'Tách sạch nền giấy nháp, làm đậm nét mực và đổi màu xanh/đen/đỏ thành PNG trong suốt để ký ngay vào hợp đồng PDF.',
+    category: 'image-studio',
+    categoryLabel: 'Chỉnh sửa ảnh',
+    badge: 'Tiện ích',
+    available: true,
+    iconName: 'signature-bold',
+    iconBg: 'bg-rose-50',
+    iconText: 'text-[#E5322D]',
+    hoverBorder: 'hover:border-rose-300',
+    keywords: ['lam dam chu ky', 'tach nen chu ky', 'chu ky giay', 'ky ten'],
+    highlights: ['Lọc nền giấy sạch', 'Đổi màu mực', 'Dùng ngay ký PDF'],
+    supportsMultiFile: false,
+    acceptsPdf: false,
   },
 ];
 

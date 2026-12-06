@@ -344,6 +344,10 @@ export function HomePage() {
                                 'bg-rose-50 text-[#E5322D] ring-1 ring-rose-200/70',
                               dynBadge.type === 'new' &&
                                 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/70',
+                              dynBadge.type === 'ai-new' &&
+                                'bg-gradient-to-r from-sky-50 to-fuchsia-50 text-fuchsia-700 ring-1 ring-fuchsia-200/70',
+                              dynBadge.type === 'utility' &&
+                                'bg-amber-50 text-amber-800 ring-1 ring-amber-200/70',
                               dynBadge.type === 'member-only' &&
                                 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70'
                             )}

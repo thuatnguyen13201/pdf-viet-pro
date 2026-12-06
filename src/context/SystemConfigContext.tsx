@@ -28,6 +28,8 @@ function buildDefaultToolsConfig(): Record<string, ToolAdminConfig> {
     let badge: ToolBadgeType = 'none';
     if (tool.badge === 'Phổ biến') badge = 'popular';
     else if (tool.badge === 'Mới') badge = 'new';
+    else if (tool.badge === 'AI Mới') badge = 'ai-new';
+    else if (tool.badge === 'Tiện ích') badge = 'utility';
     map[tool.id] = {
       enabled: tool.available,
       badge,
@@ -85,6 +87,8 @@ function mergeWithDefaultConfig(raw: unknown): SystemConfig {
             toolCfg.badge === 'none' ||
             toolCfg.badge === 'popular' ||
             toolCfg.badge === 'new' ||
+            toolCfg.badge === 'ai-new' ||
+            toolCfg.badge === 'utility' ||
             toolCfg.badge === 'member-only'
               ? toolCfg.badge
               : mergedTools[id].badge,
@@ -138,6 +142,7 @@ export function resolveToolActivityCategory(toolId: string): ActivityCategory {
   if (toolId === 'organize') return 'organize';
   const found = PDF_TOOLS.find((t) => t.id === toolId);
   if (found?.category === 'security') return 'security';
+  if (found?.category === 'image-studio') return 'image-studio';
   return 'convert';
 }
 
@@ -383,6 +388,8 @@ export function SystemConfigProvider({ children }: { children: ReactNode }) {
       const badge = toolCfg?.badge ?? 'none';
       if (badge === 'popular') return { label: 'Phổ biến', type: 'popular' };
       if (badge === 'new') return { label: 'Mới', type: 'new' };
+      if (badge === 'ai-new') return { label: 'AI Mới', type: 'ai-new' };
+      if (badge === 'utility') return { label: 'Tiện ích', type: 'utility' };
       if (badge === 'member-only') {
         return { label: 'Chỉ dành cho Thành viên', type: 'member-only' };
       }

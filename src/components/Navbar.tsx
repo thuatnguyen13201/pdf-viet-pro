@@ -27,11 +27,15 @@ import { ToolIcon } from './ToolIcon';
 
 const CONVERT_TO_PDF = PDF_TOOLS.filter((t) => t.convertGroup === 'to-pdf');
 const CONVERT_FROM_PDF = PDF_TOOLS.filter((t) => t.convertGroup === 'from-pdf');
+const IMAGE_STUDIO_TOOLS = PDF_TOOLS.filter(
+  (t) => t.category === 'image-studio'
+);
 const CONVERT_ROUTES = new Set([
   '/chuyen-doi-pdf',
   ...CONVERT_TO_PDF.map((t) => t.route),
   ...CONVERT_FROM_PDF.map((t) => t.route),
 ]);
+const IMAGE_STUDIO_ROUTES = new Set(IMAGE_STUDIO_TOOLS.map((t) => t.route));
 const SECURITY_ROUTES = new Set([
   '/bao-mat-pdf',
   '/danh-so-trang',
@@ -63,16 +67,19 @@ export function Navbar() {
 
   const [megaOpen, setMegaOpen] = useState(false);
   const [convertOpen, setConvertOpen] = useState(false);
+  const [imageStudioOpen, setImageStudioOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const allToolsRef = useRef<HTMLDivElement>(null);
   const convertRef = useRef<HTMLDivElement>(null);
+  const imageStudioRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMegaOpen(false);
     setConvertOpen(false);
+    setImageStudioOpen(false);
     setUserMenuOpen(false);
     setMobileOpen(false);
   }, [location.pathname]);
@@ -86,6 +93,12 @@ export function Navbar() {
       if (convertRef.current && !convertRef.current.contains(target)) {
         setConvertOpen(false);
       }
+      if (
+        imageStudioRef.current &&
+        !imageStudioRef.current.contains(target)
+      ) {
+        setImageStudioOpen(false);
+      }
       if (userMenuRef.current && !userMenuRef.current.contains(target)) {
         setUserMenuOpen(false);
       }
@@ -94,6 +107,7 @@ export function Navbar() {
       if (e.key === 'Escape') {
         setMegaOpen(false);
         setConvertOpen(false);
+        setImageStudioOpen(false);
         setUserMenuOpen(false);
         setMobileOpen(false);
       }
@@ -108,6 +122,7 @@ export function Navbar() {
 
   const groupedCategories = TOOL_CATEGORIES.filter((c) => c.id !== 'all');
   const isConvertActive = CONVERT_ROUTES.has(location.pathname);
+  const isImageStudioActive = IMAGE_STUDIO_ROUTES.has(location.pathname);
   const isSecurityActive = SECURITY_ROUTES.has(location.pathname);
 
   const siteName = config.siteSettings.siteName.trim() || 'PDF VIỆT PRO';
@@ -181,6 +196,7 @@ export function Navbar() {
               onClick={() => {
                 setMegaOpen((o) => !o);
                 setConvertOpen(false);
+                setImageStudioOpen(false);
                 setUserMenuOpen(false);
               }}
               aria-expanded={megaOpen}
@@ -216,7 +232,8 @@ export function Navbar() {
                         Hệ sinh thái {siteName}
                       </p>
                       <p className="text-sm font-bold text-slate-900">
-                        18 công cụ xử lý, chuyển đổi &amp; bảo mật PDF toàn diện
+                        {PDF_TOOLS.length} công cụ xử lý PDF &amp; Chỉnh sửa ảnh
+                        toàn diện
                       </p>
                     </div>
                     <Link
@@ -281,6 +298,10 @@ export function Navbar() {
                                           'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
                                           dynBadge.type === 'new' &&
                                             'bg-emerald-50 text-emerald-700',
+                                          dynBadge.type === 'ai-new' &&
+                                            'bg-sky-50 text-sky-700',
+                                          dynBadge.type === 'utility' &&
+                                            'bg-amber-50 text-amber-800',
                                           dynBadge.type === 'popular' &&
                                             'bg-rose-50 text-[#E5322D]',
                                           dynBadge.type === 'member-only' &&
@@ -320,6 +341,7 @@ export function Navbar() {
                 to={tab.to}
                 className={cn(
                   'relative whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-medium transition-colors 2xl:px-3 2xl:text-[13px]',
+                  tab.id === 'home' && 'hidden 2xl:inline-flex',
                   isActive
                     ? 'font-semibold text-slate-900'
                     : 'text-slate-600 hover:text-slate-900'
@@ -349,6 +371,7 @@ export function Navbar() {
               onClick={() => {
                 setConvertOpen((o) => !o);
                 setMegaOpen(false);
+                setImageStudioOpen(false);
                 setUserMenuOpen(false);
               }}
               aria-expanded={convertOpen}
@@ -507,6 +530,132 @@ export function Navbar() {
                         })}
                       </div>
                     </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* CHỈNH SỬA ẢNH Dropdown (Image Studio) */}
+          <div ref={imageStudioRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setImageStudioOpen((o) => !o);
+                setConvertOpen(false);
+                setMegaOpen(false);
+                setUserMenuOpen(false);
+              }}
+              aria-expanded={imageStudioOpen}
+              className={cn(
+                'relative flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-medium transition-colors 2xl:px-3 2xl:text-[13px]',
+                isImageStudioActive || imageStudioOpen
+                  ? 'font-semibold text-slate-900'
+                  : 'text-slate-600 hover:text-slate-900'
+              )}
+            >
+              {isImageStudioActive && (
+                <motion.span
+                  layoutId="global-nav-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                  className="absolute inset-0 rounded-full bg-white shadow-xs ring-1 ring-slate-200/70"
+                />
+              )}
+              <span className="relative z-10 flex items-center gap-1">
+                {isImageStudioActive && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#E5322D]" />
+                )}
+                <span>Chỉnh sửa ảnh</span>
+                <ChevronDown
+                  className={cn(
+                    'h-3.5 w-3.5 transition-transform duration-200',
+                    imageStudioOpen && 'rotate-180'
+                  )}
+                />
+              </span>
+            </button>
+
+            <AnimatePresence>
+              {imageStudioOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  className="absolute top-full left-1/2 z-50 mt-3 w-[340px] -translate-x-1/2 rounded-3xl border border-slate-200/90 bg-white p-4 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.18)]"
+                >
+                  <div className="mb-2.5 border-b border-slate-100 pb-2.5 px-1">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                      CHỈNH SỬA ẢNH (IMAGE STUDIO)
+                    </p>
+                    <p className="mt-0.5 text-xs font-semibold text-slate-700">
+                      Xử lý ảnh &amp; chữ ký trực tiếp trên trình duyệt
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    {IMAGE_STUDIO_TOOLS.map((tool) => {
+                      const cfg = getToolConfig(tool.id);
+                      const badge = getToolDisplayBadge(tool);
+                      return (
+                        <Link
+                          key={tool.id}
+                          to={tool.route}
+                          className={cn(
+                            'group flex items-center justify-between gap-2.5 rounded-2xl px-2.5 py-2.5 transition-colors hover:bg-slate-50',
+                            location.pathname === tool.route && 'bg-rose-50/70',
+                            !cfg.enabled && 'opacity-65'
+                          )}
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div
+                              className={cn(
+                                'flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105',
+                                tool.iconBg,
+                                tool.iconText
+                              )}
+                            >
+                              <ToolIcon name={tool.iconName} className="h-4.5 w-4.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-slate-900 group-hover:text-[#E5322D]">
+                                {tool.name}
+                              </p>
+                              <p className="truncate text-[11px] text-slate-500">
+                                {tool.highlights?.[0]}
+                              </p>
+                            </div>
+                          </div>
+
+                          {!cfg.enabled ? (
+                            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                              Bảo trì
+                            </span>
+                          ) : (
+                            badge && (
+                              <span
+                                className={cn(
+                                  'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                  badge.type === 'ai-new' &&
+                                    'bg-sky-50 text-sky-700',
+                                  badge.type === 'utility' &&
+                                    'bg-amber-50 text-amber-800',
+                                  badge.type === 'member-only' &&
+                                    'bg-indigo-50 text-indigo-700',
+                                  badge.type === 'new' &&
+                                    'bg-emerald-50 text-emerald-700',
+                                  badge.type === 'popular' &&
+                                    'bg-rose-50 text-[#E5322D]'
+                                )}
+                              >
+                                {badge.type === 'member-only'
+                                  ? 'Thành viên'
+                                  : badge.label}
+                              </span>
+                            )
+                          )}
+                        </Link>
+                      );
+                    })}
                   </div>
                 </motion.div>
               )}
@@ -800,6 +949,13 @@ export function Navbar() {
                     to: '/chuyen-doi-pdf',
                   },
                   { id: 'security', label: 'Bảo mật PDF', to: '/bao-mat-pdf' },
+                  { id: 'sharpen-image', label: 'Làm nét ảnh', to: '/lam-net-anh' },
+                  { id: 'remove-bg', label: 'Xóa nền ảnh AI', to: '/xoa-nen-anh' },
+                  {
+                    id: 'bold-signature',
+                    label: 'Làm đậm chữ ký',
+                    to: '/lam-dam-chu-ky',
+                  },
                 ].map((tab) => {
                   const isActive = location.pathname === tab.to;
                   return (
