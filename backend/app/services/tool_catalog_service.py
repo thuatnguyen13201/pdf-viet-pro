@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models.tool import Tool, ToolCategory
 from app.schemas.tool import ToolCatalogResponse, ToolCategorySchema, ToolItemSchema
+from app.services.runtime_settings_helper import get_effective_max_upload_mb
 
 # Danh mục đầy đủ 48 công cụ PDF VIỆT PRO theo đúng 7 nhóm của đặc tả.
 # Chỉ những công cụ đã có endpoint xử lý thực tế ở Backend mới mang status="active".
@@ -55,10 +56,10 @@ _CATEGORIES_RAW: list[tuple[str, str, str, list[tuple[int, str, str, str, str, b
         "Gộp nhiều file PDF hoặc chia nhỏ tài liệu theo trang.",
         [
             (25, "merge-pdf", "Ghép PDF", "Kết hợp nhiều file PDF thành một tài liệu duy nhất.", "active", True, "/xu-ly-pdf?tool=merge-pdf"),
-            (26, "split-each-page", "Tách theo từng trang", "Tách mỗi trang PDF thành một file riêng biệt (tải ZIP).", "active", True, "/xu-ly-pdf?tool=split-each-page"),
-            (27, "split-page-range", "Tách theo khoảng trang", "Tách PDF theo các khoảng trang tùy chọn (ví dụ 1-3, 5).", "active", False, "/xu-ly-pdf?tool=split-page-range"),
+            (26, "split-each-page", "Tách theo từng trang", "Tách mỗi trang PDF thành một file riêng biệt (tải ZIP).", "active", True, "/tach-pdf"),
+            (27, "split-page-range", "Tách theo khoảng trang", "Tách PDF theo các khoảng trang tùy chọn (ví dụ 1-3, 5).", "active", False, "/tach-pdf"),
             (28, "extract-pages", "Trích xuất trang", "Lấy các trang cần thiết tạo thành PDF mới.", "active", False, "/xu-ly-pdf?tool=extract-pages"),
-            (29, "split-multi-files", "Chia thành nhiều file", "Chia tự động PDF lớn thành nhiều phần có số trang bằng nhau.", "active", False, "/xu-ly-pdf?tool=split-multi-files"),
+            (29, "split-multi-files", "Chia thành nhiều file", "Chia tự động PDF lớn thành nhiều phần có số trang bằng nhau.", "active", False, "/tach-pdf"),
             (30, "batch-reorder-pages", "Sắp xếp trang hàng loạt", "Sắp xếp lại cấu trúc thứ tự trang cho PDF.", "active", False, "/xu-ly-pdf?tool=batch-reorder-pages"),
             (31, "batch-rotate-pages", "Xoay nhiều trang", "Xoay đồng loạt nhiều trang hoặc toàn bộ PDF.", "active", False, "/xu-ly-pdf?tool=batch-rotate-pages"),
         ],
@@ -108,6 +109,16 @@ _CATEGORIES_RAW: list[tuple[str, str, str, list[tuple[int, str, str, str, str, b
             (48, "ai-translate-pdf", "Dịch PDF", "Dịch nội dung tài liệu PDF Anh – Việt và Việt – Anh giữ ngữ cảnh.", "active", False, "/ai-pdf?mode=translate_en_vi"),
         ],
     ),
+    (
+        "chinh-sua-anh",
+        "Chỉnh sửa ảnh",
+        "Image Studio xử lý ảnh AI và làm đậm chữ ký điện tử trực tiếp trên trình duyệt.",
+        [
+            (49, "image-sharpen", "Làm nét ảnh", "Khử mờ, tăng độ rõ nét viền và khôi phục chi tiết ảnh tài liệu/chân dung.", "active", True, "/lam-net-anh"),
+            (50, "image-remove-bg", "Xóa nền ảnh", "Tự động nhận diện chủ thể và tách nền sạch bằng AI ngay trên trình duyệt.", "active", True, "/xoa-nen-anh"),
+            (51, "signature-bold", "Làm đậm chữ ký", "Lọc sạch nền giấy xám, làm đậm nét mực và xuất PNG chữ ký trong suốt.", "active", True, "/lam-dam-chu-ky"),
+        ],
+    ),
 ]
 
 
@@ -122,6 +133,7 @@ class ToolCatalogService:
         existing_tools = {t.slug: t for t in db.scalars(select(Tool)).all()}
         changed = False
 
+        default_max_mb = get_effective_max_upload_mb(db)
         for sort_idx, (cat_slug, cat_name, cat_desc, items) in enumerate(_CATEGORIES_RAW, start=1):
             cat = existing_cats.get(cat_slug)
             if cat is None:
@@ -147,6 +159,7 @@ class ToolCatalogService:
                         description=desc,
                         status=status_val,
                         is_guest_allowed=True,
+                        max_file_size_mb=default_max_mb,
                         is_popular=is_popular,
                     )
                     db.add(tool)
@@ -171,6 +184,11 @@ class ToolCatalogService:
         total_tools = 0
         active_tools = 0
 
+        effective_max_mb = (
+            get_effective_max_upload_mb(db)
+            if db is not None
+            else get_effective_max_upload_mb.__globals__["get_settings"]().max_upload_size_mb
+        )
         for cat_slug, cat_name, cat_desc, items in _CATEGORIES_RAW:
             tool_items: list[ToolItemSchema] = []
             for num, slug, name, desc, status_val, is_popular, href in items:
@@ -180,6 +198,11 @@ class ToolCatalogService:
                 eff_status = db_tool.status if db_tool else status_val
                 eff_popular = db_tool.is_popular if db_tool else is_popular
                 eff_guest = db_tool.is_guest_allowed if db_tool else True
+                eff_tool_max_mb = (
+                    min(effective_max_mb, int(db_tool.max_file_size_mb or effective_max_mb))
+                    if db_tool
+                    else effective_max_mb
+                )
                 total_tools += 1
                 if eff_status == "active":
                     active_tools += 1
@@ -194,6 +217,7 @@ class ToolCatalogService:
                         status=eff_status,  # type: ignore[arg-type]
                         is_popular=eff_popular,
                         is_guest_allowed=eff_guest,
+                        max_file_size_mb=eff_tool_max_mb,
                         href=href,
                     )
                 )
@@ -210,5 +234,6 @@ class ToolCatalogService:
         return ToolCatalogResponse(
             total_tools=total_tools,
             active_tools=active_tools,
+            max_upload_size_mb=effective_max_mb,
             categories=categories,
         )

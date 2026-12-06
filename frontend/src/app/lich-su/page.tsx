@@ -3,8 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, History, Layers, Loader2, RefreshCw, Search } from "lucide-react";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
 import { Card } from "@/components/ui/Card";
 import { batchService, type BatchSummary } from "@/services/batchService";
 import { pdfService } from "@/services/pdfService";
@@ -47,8 +45,7 @@ export default function HistoryPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
-      <Header />
+    <div className="bg-[#F5F7FA]">
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -181,7 +178,6 @@ export default function HistoryPage() {
           </Card>
         )}
       </main>
-      <Footer />
     </div>
   );
 }

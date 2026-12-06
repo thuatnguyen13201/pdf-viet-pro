@@ -26,6 +26,7 @@ from app.schemas.ai import (
 )
 from app.services.ai.gemini_provider import GeminiProvider
 from app.services.antivirus_service import AntivirusService
+from app.services.runtime_settings_helper import get_effective_max_upload_mb
 
 TaskType = Literal["summary", "qa", "translate_en_vi", "translate_vi_en"]
 
@@ -53,9 +54,10 @@ class AIPdfService:
                 code="EMPTY_FILE",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
-        if len(raw_bytes) > self.settings.max_upload_bytes:
+        effective_max_mb = get_effective_max_upload_mb(self.ai_repo.db)
+        if len(raw_bytes) > effective_max_mb * 1024 * 1024:
             raise AppException(
-                message=f"Dung lượng tệp vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
+                message=f"Dung lượng tệp vượt quá giới hạn {effective_max_mb} MB.",
                 code="FILE_TOO_LARGE",
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             )

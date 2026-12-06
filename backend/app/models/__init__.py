@@ -11,7 +11,16 @@ from app.models.billing_admin import (
 from app.models.file import StoredFile
 from app.models.processing import Batch, ProcessingJob, ProcessingResult, UserHistory
 from app.models.tool import Tool, ToolCategory
-from app.models.user import GuestSession, Role, User, UserRole, UserToken
+from app.models.user import (
+    GuestSession,
+    OAuthAccount,
+    OAuthState,
+    Role,
+    User,
+    UserRole,
+    UserSignature,
+    UserToken,
+)
 
 __all__ = [
     "AIConversation",
@@ -22,6 +31,8 @@ __all__ = [
     "Batch",
     "DocumentChunk",
     "GuestSession",
+    "OAuthAccount",
+    "OAuthState",
     "Payment",
     "Plan",
     "ProcessingJob",
@@ -35,5 +46,6 @@ __all__ = [
     "User",
     "UserHistory",
     "UserRole",
+    "UserSignature",
     "UserToken",
 ]

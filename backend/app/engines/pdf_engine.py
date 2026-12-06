@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import difflib
 import html
 import io
+import re
 import zipfile
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,6 +28,42 @@ class ProcessedFileOutput:
     input_page_count: int | None
     output_page_count: int | None
     details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class SplitPartOutput:
+    filename: str
+    data: bytes
+    page_count: int
+    page_label: str
+
+
+@dataclass
+class DetailedSplitResult:
+    total_pages: int
+    parts: list[SplitPartOutput]
+    zip_bytes: bytes | None
+    zip_filename: str | None
+
+
+@dataclass
+class PageDiffSummary:
+    page_number: int
+    similarity_percent: float
+    added_lines: list[str]
+    removed_lines: list[str]
+    is_changed: bool
+
+
+@dataclass
+class DetailedCompareResult:
+    total_pages_a: int
+    total_pages_b: int
+    overall_similarity_percent: float
+    changed_pages_count: int
+    page_diffs: list[PageDiffSummary]
+    report_pdf_bytes: bytes
+    report_filename: str
 
 
 def _parse_page_spec(spec: str, max_pages: int) -> list[int]:
@@ -224,6 +262,8 @@ class PdfEngine:
             "ocr-image": self._run_ocr("ocr-image"),
             "ocr-to-word": self._run_ocr("ocr-to-word"),
             "ocr-searchable-pdf": self._run_ocr("ocr-searchable-pdf"),
+            # So sánh tài liệu PDF
+            "compare-pdf": self._compare_pdf_output,
         }
 
         handler = handlers.get(tool_slug)
@@ -407,6 +447,184 @@ class PdfEngine:
             input_page_count=in_pages,
             output_page_count=in_pages,
             details={"parts_count": parts_count, "pages_per_file": pages_per_file},
+        )
+
+    @staticmethod
+    def inspect_pdf_pages(raw_bytes: bytes, filename: str) -> int:
+        doc = _open_pdf_doc(raw_bytes, filename)
+        try:
+            return doc.page_count
+        finally:
+            doc.close()
+
+    @staticmethod
+    def render_page_thumbnail_png(
+        raw_bytes: bytes, filename: str, page_number: int, dpi: int = 84
+    ) -> bytes:
+        doc = _open_pdf_doc(raw_bytes, filename)
+        try:
+            if page_number < 1 or page_number > doc.page_count:
+                raise AppException(
+                    message=f"Trang {page_number} nằm ngoài phạm vi 1–{doc.page_count}.",
+                    code="PAGE_OUT_OF_RANGE",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            page = doc[page_number - 1]
+            safe_dpi = max(48, min(144, dpi))
+            pix = page.get_pixmap(dpi=safe_dpi, alpha=False)
+            return pix.tobytes("png")
+        finally:
+            doc.close()
+
+    @staticmethod
+    def _build_slice_bytes(src: pymupdf.Document, zero_based_pages: list[int], compress: bool) -> bytes:
+        out_doc = pymupdf.open()
+        try:
+            for p_idx in zero_based_pages:
+                out_doc.insert_pdf(src, from_page=p_idx, to_page=p_idx)
+            if compress:
+                return out_doc.tobytes(deflate=True, garbage=3)
+            return out_doc.tobytes()
+        finally:
+            out_doc.close()
+
+    @staticmethod
+    def _sanitize_output_prefix(prefix: str | None, fallback_filename: str) -> str:
+        raw = (prefix or "").strip()
+        if not raw:
+            return _base_stem(fallback_filename)
+        cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw).strip(". ")
+        return cleaned[:100] or _base_stem(fallback_filename)
+
+    def split_detailed(
+        self,
+        raw_bytes: bytes,
+        filename: str,
+        mode: str,
+        ranges: list[dict[str, int]] | None = None,
+        exclude_pages: str = "",
+        custom_range: str = "",
+        pages_per_file: int = 1,
+        output_prefix: str | None = None,
+        compress: bool = True,
+    ) -> DetailedSplitResult:
+        src = _open_pdf_doc(raw_bytes, filename)
+        prefix = self._sanitize_output_prefix(output_prefix, filename)
+        parts: list[SplitPartOutput] = []
+
+        try:
+            total_pages = src.page_count
+            groups: list[tuple[list[int], str, str]] = []
+
+            if mode == "ranges":
+                if not ranges:
+                    raise AppException(
+                        message="Vui lòng thêm ít nhất 1 khoảng trang cần tách.",
+                        code="EMPTY_SPLIT_RANGES",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+                for idx, item in enumerate(ranges, start=1):
+                    try:
+                        start_p = int(item.get("from_page", 0))
+                        end_p = int(item.get("to_page", 0))
+                    except (TypeError, ValueError) as exc:
+                        raise AppException(
+                            message=f"Khoảng trang #{idx} không hợp lệ.",
+                            code="INVALID_PAGE_RANGE",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        ) from exc
+                    if start_p < 1 or end_p > total_pages or start_p > end_p:
+                        raise AppException(
+                            message=f"Khoảng trang {start_p}-{end_p} nằm ngoài phạm vi 1–{total_pages}.",
+                            code="PAGE_OUT_OF_RANGE",
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    label = f"Trang {start_p}" if start_p == end_p else f"Trang {start_p}-{end_p}"
+                    fname_part = f"{prefix}_phan_{idx}_trang_{start_p}_{end_p}.pdf" if start_p != end_p else f"{prefix}_phan_{idx}_trang_{start_p}.pdf"
+                    groups.append((list(range(start_p - 1, end_p)), label, fname_part))
+
+            elif mode == "each_page":
+                excluded_set: set[int] = set()
+                if exclude_pages.strip():
+                    excluded_set = set(_parse_page_spec(exclude_pages, total_pages))
+                for p_idx in range(total_pages):
+                    if p_idx in excluded_set:
+                        continue
+                    page_num = p_idx + 1
+                    groups.append(([p_idx], f"Trang {page_num}", f"{prefix}_trang_{page_num}.pdf"))
+                if not groups:
+                    raise AppException(
+                        message="Bạn đã loại trừ toàn bộ số trang, không còn trang nào để tách.",
+                        code="ALL_PAGES_EXCLUDED",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+
+            elif mode == "custom":
+                spec = custom_range.strip()
+                if not spec:
+                    raise AppException(
+                        message="Vui lòng nhập khoảng trang tùy chỉnh (ví dụ: 1-3, 5, 7-9).",
+                        code="EMPTY_CUSTOM_RANGE",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+                segments = [s.strip() for s in spec.split(",") if s.strip()]
+                for idx, seg in enumerate(segments, start=1):
+                    seg_pages = _parse_page_spec(seg, total_pages)
+                    safe_seg = re.sub(r"[^0-9\-]", "_", seg)
+                    groups.append((seg_pages, f"Khoảng {seg}", f"{prefix}_tuy_chinh_{idx}_tr_{safe_seg}.pdf"))
+
+            elif mode == "fixed_group":
+                try:
+                    group_size = int(pages_per_file)
+                except (TypeError, ValueError) as exc:
+                    raise AppException(
+                        message="Số trang mỗi nhóm phải là số nguyên dương.",
+                        code="INVALID_PAGES_PER_FILE",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    ) from exc
+                if group_size < 1 or group_size > total_pages:
+                    raise AppException(
+                        message=f"Số trang mỗi file phải nằm trong khoảng 1–{total_pages}.",
+                        code="INVALID_PAGES_PER_FILE",
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+                for idx, start in enumerate(range(0, total_pages, group_size), start=1):
+                    end = min(start + group_size - 1, total_pages - 1)
+                    label = f"Trang {start + 1}-{end + 1}" if start != end else f"Trang {start + 1}"
+                    groups.append(
+                        (list(range(start, end + 1)), label, f"{prefix}_nhom_{idx}_tr_{start + 1}_{end + 1}.pdf")
+                    )
+            else:
+                raise AppException(
+                    message=f"Chế độ tách '{mode}' không được hỗ trợ.",
+                    code="INVALID_SPLIT_MODE",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for page_list, label, part_filename in groups:
+                    part_bytes = self._build_slice_bytes(src, page_list, compress=compress)
+                    verified_pages = _verify_pdf_output(part_bytes)
+                    parts.append(
+                        SplitPartOutput(
+                            filename=part_filename,
+                            data=part_bytes,
+                            page_count=verified_pages,
+                            page_label=label,
+                        )
+                    )
+                    zf.writestr(part_filename, part_bytes)
+        finally:
+            src.close()
+
+        zip_bytes = zip_buf.getvalue() if parts else None
+        zip_name = f"{prefix}_tach_pdf.zip" if parts else None
+        return DetailedSplitResult(
+            total_pages=total_pages,
+            parts=parts,
+            zip_bytes=zip_bytes,
+            zip_filename=zip_name,
         )
 
     def _reorder_pages(self, files: list[tuple[str, bytes]], options: dict[str, Any]) -> ProcessedFileOutput:
@@ -1024,4 +1242,121 @@ class PdfEngine:
             extension="pdf",
             input_page_count=1,
             output_page_count=out_pages,
+        )
+
+    def compare_pdfs_detailed(
+        self,
+        file_a_name: str,
+        file_a_bytes: bytes,
+        file_b_name: str,
+        file_b_bytes: bytes,
+    ) -> DetailedCompareResult:
+        doc_a = _open_pdf_doc(file_a_bytes, file_a_name)
+        doc_b = _open_pdf_doc(file_b_bytes, file_b_name)
+        try:
+            pages_a = doc_a.page_count
+            pages_b = doc_b.page_count
+            max_pages = max(pages_a, pages_b)
+            page_diffs: list[PageDiffSummary] = []
+            sim_sum = 0.0
+            changed_count = 0
+
+            for idx in range(max_pages):
+                txt_a = doc_a[idx].get_text("text") if idx < pages_a else ""
+                txt_b = doc_b[idx].get_text("text") if idx < pages_b else ""
+                lines_a = [ln.strip() for ln in txt_a.splitlines() if ln.strip()]
+                lines_b = [ln.strip() for ln in txt_b.splitlines() if ln.strip()]
+
+                ratio = difflib.SequenceMatcher(None, lines_a, lines_b).ratio()
+                sim_pct = round(ratio * 100.0, 1)
+                sim_sum += sim_pct
+
+                added: list[str] = []
+                removed: list[str] = []
+                for d_line in difflib.ndiff(lines_a, lines_b):
+                    if d_line.startswith("+ "):
+                        added.append(d_line[2:][:180])
+                    elif d_line.startswith("- "):
+                        removed.append(d_line[2:][:180])
+
+                is_changed = bool(added or removed or idx >= pages_a or idx >= pages_b)
+                if is_changed:
+                    changed_count += 1
+                page_diffs.append(
+                    PageDiffSummary(
+                        page_number=idx + 1,
+                        similarity_percent=sim_pct,
+                        added_lines=added[:25],
+                        removed_lines=removed[:25],
+                        is_changed=is_changed,
+                    )
+                )
+
+            overall_sim = round(sim_sum / max_pages, 1) if max_pages > 0 else 100.0
+        finally:
+            doc_a.close()
+            doc_b.close()
+
+        # Sinh báo cáo PDF kết quả so sánh thực tế
+        report_doc = pymupdf.open()
+        try:
+            summary_lines = [
+                f"<h2>Báo cáo So sánh Tài liệu PDF</h2>",
+                f"<p><b>Tệp gốc (A):</b> {html.escape(file_a_name)} ({pages_a} trang)</p>",
+                f"<p><b>Tệp đối chiếu (B):</b> {html.escape(file_b_name)} ({pages_b} trang)</p>",
+                f"<p><b>Độ tương đồng tổng thể:</b> {overall_sim}% · <b>Số trang có thay đổi:</b> {changed_count}/{max_pages}</p><hr/>",
+            ]
+            for item in page_diffs:
+                status_txt = "Có thay đổi" if item.is_changed else "Giống nhau"
+                summary_lines.append(
+                    f"<p><b>Trang {item.page_number}</b> ({item.similarity_percent}% - {status_txt})</p>"
+                )
+                for r in item.removed_lines[:6]:
+                    summary_lines.append(f"<div style='color:#B91C1C;'>- {html.escape(r)}</div>")
+                for a in item.added_lines[:6]:
+                    summary_lines.append(f"<div style='color:#15803D;'>+ {html.escape(a)}</div>")
+
+            # Chia trang báo cáo hợp lý nếu nhiều trang
+            blocks_per_page = 18
+            for start in range(0, len(summary_lines), blocks_per_page):
+                p = report_doc.new_page()
+                chunk_html = "".join(summary_lines[start : start + blocks_per_page])
+                p.insert_htmlbox(
+                    pymupdf.Rect(36, 36, p.rect.width - 36, p.rect.height - 36),
+                    f"<div style='font-family:sans-serif;font-size:11px;line-height:1.45;color:#0F172A;'>{chunk_html}</div>",
+                )
+            report_bytes = report_doc.tobytes(deflate=True, garbage=2)
+        finally:
+            report_doc.close()
+
+        _verify_pdf_output(report_bytes)
+        return DetailedCompareResult(
+            total_pages_a=pages_a,
+            total_pages_b=pages_b,
+            overall_similarity_percent=overall_sim,
+            changed_pages_count=changed_count,
+            page_diffs=page_diffs,
+            report_pdf_bytes=report_bytes,
+            report_filename=f"so_sanh_{_base_stem(file_a_name)}_vs_{_base_stem(file_b_name)}.pdf",
+        )
+
+    def _compare_pdf_output(self, files: list[tuple[str, bytes]], _: dict[str, Any]) -> ProcessedFileOutput:
+        if len(files) < 2:
+            raise AppException(
+                message="Chức năng So sánh PDF cần chọn đủ 2 tệp PDF.",
+                code="COMPARE_REQUIRES_TWO_FILES",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        comp = self.compare_pdfs_detailed(files[0][0], files[0][1], files[1][0], files[1][1])
+        return ProcessedFileOutput(
+            data=comp.report_pdf_bytes,
+            filename=comp.report_filename,
+            mime_type="application/pdf",
+            extension="pdf",
+            input_page_count=comp.total_pages_a + comp.total_pages_b,
+            output_page_count=comp.changed_pages_count or 1,
+            details={
+                "overall_similarity_percent": comp.overall_similarity_percent,
+                "changed_pages_count": comp.changed_pages_count,
+            },
         )

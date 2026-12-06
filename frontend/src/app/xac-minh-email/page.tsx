@@ -4,8 +4,6 @@ import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, MailCheck } from "lucide-react";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ApiClientError } from "@/services/apiClient";
@@ -114,12 +112,10 @@ function VerifyEmailInner() {
 
 export default function VerifyEmailPage() {
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
-      <Header />
+    <div className="bg-[#F5F7FA]">
       <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500">Đang tải...</div>}>
         <VerifyEmailInner />
       </Suspense>
-      <Footer />
     </div>
   );
 }

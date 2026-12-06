@@ -53,7 +53,7 @@ export default function AdminToolsPage() {
 
   return (
     <AdminShell
-      title="Quản lý 48 Công cụ"
+      title="Quản lý Công cụ Hệ thống"
       subtitle="Bật/tắt trạng thái, cập nhật tên hiển thị, mô tả, quyền khách và giới hạn dung lượng từng công cụ."
     >
       <Card>

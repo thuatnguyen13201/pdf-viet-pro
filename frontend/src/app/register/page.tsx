@@ -3,15 +3,18 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, UserPlus } from "lucide-react";
-import { Card } from "@/components/ui/Card";
+import { AlertCircle, FileText, Loader2 } from "lucide-react";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Button } from "@/components/ui/Button";
-import { authService } from "@/services/authService";
+import { Card } from "@/components/ui/Card";
+import { useSessionState } from "@/hooks/useGuestSession";
 import { ApiClientError } from "@/services/apiClient";
+import { authService } from "@/services/authService";
 import { registerSchema } from "@/validators/auth";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { setUser, refreshSession } = useSessionState();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -34,8 +37,10 @@ export default function RegisterPage() {
 
     setLoading(true);
     try {
-      await authService.register(parsed.data);
-      router.push("/ai-pdf");
+      const authData = await authService.register(parsed.data);
+      setUser(authData.user);
+      await refreshSession();
+      router.push("/");
       router.refresh();
     } catch (err) {
       setErrorMsg(
@@ -47,19 +52,44 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md px-4 py-14">
+    <div className="mx-auto max-w-md px-4 py-12">
       <Card>
         <div className="text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-[#1769D2]">
-            <UserPlus className="h-6 w-6" />
+          <div className="mx-auto inline-flex items-center gap-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1769D2] text-white shadow-sm">
+              <FileText className="h-5 w-5" />
+            </div>
+            <span className="text-xl font-bold tracking-tight text-slate-900">
+              PDF <span className="text-[#1769D2]">VIỆT</span>
+            </span>
           </div>
-          <h1 className="mt-3 text-xl font-bold text-slate-900">Đăng ký tài khoản</h1>
+          <h1 className="mt-4 text-xl font-bold text-slate-900">Tạo tài khoản mới</h1>
           <p className="mt-1 text-xs text-slate-500">
-            Mật khẩu được mã hóa an toàn bằng Argon2id.
+            Đăng ký nhanh bằng Google hoặc email cá nhân. Mật khẩu mã hóa Argon2id.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <div className="mt-6">
+          <GoogleSignInButton
+            nextPath="/"
+            disabled={loading}
+            onError={(msg) => setErrorMsg(msg)}
+          />
+        </div>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-slate-200" />
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            HOẶC
+          </span>
+          <div className="h-px flex-1 bg-slate-200" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Đăng ký bằng email
+          </p>
+
           <div>
             <label className="block text-sm font-medium text-slate-700">Họ và tên</label>
             <input

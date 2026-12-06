@@ -15,6 +15,7 @@ class ToolItemSchema(BaseModel):
     status: Literal["active", "planned", "maintenance"]
     is_popular: bool
     is_guest_allowed: bool
+    max_file_size_mb: int = 50
     href: str
 
 
@@ -29,4 +30,5 @@ class ToolCategorySchema(BaseModel):
 class ToolCatalogResponse(BaseModel):
     total_tools: int
     active_tools: int
+    max_upload_size_mb: int = 50
     categories: list[ToolCategorySchema]

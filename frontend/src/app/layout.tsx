@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro } from "next/font/google";
 import "./globals.css";
-import { Header } from "@/components/layout/Header";
-import { Footer } from "@/components/layout/Footer";
+import { AppShell } from "@/components/layout/AppShell";
+import { AuthProvider } from "@/hooks/useGuestSession";
 
 const beVietnamPro = Be_Vietnam_Pro({
   subsets: ["latin", "vietnamese"],
@@ -11,9 +11,9 @@ const beVietnamPro = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  title: "PDF VIỆT PRO — Mọi công cụ xử lý PDF trong một nền tảng",
+  title: "OFFICE AI PRO — Nền tảng xử lý tài liệu & AI thông minh",
   description:
-    "Chuyển đổi, chỉnh sửa, nén, OCR tiếng Việt và Trợ lý AI đọc PDF trực tuyến nhanh chóng, đơn giản và an toàn.",
+    "Tách, ghép, chuyển đổi PDF/Word/Excel, OCR tiếng Việt, So sánh tài liệu và Trợ lý AI thông minh.",
 };
 
 export default function RootLayout({
@@ -23,10 +23,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="vi" className={beVietnamPro.variable}>
-      <body className="flex min-h-screen flex-col font-sans antialiased">
-        <Header />
-        <main className="flex-1">{children}</main>
-        <Footer />
+      <body className="min-h-screen font-sans antialiased">
+        <AuthProvider>
+          <AppShell>{children}</AppShell>
+        </AuthProvider>
       </body>
     </html>
   );

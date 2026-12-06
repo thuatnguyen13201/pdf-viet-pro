@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
+from pathlib import Path
 from typing import Protocol
 
 import boto3
@@ -121,6 +122,52 @@ class InMemoryStorageBackend:
         return {"object_count": len(items), "total_bytes": sum(len(d) for d in items)}
 
 
+class LocalDiskStorageBackend:
+    """Lưu trữ tệp trên ổ đĩa cục bộ (phù hợp Render hoặc môi trường không gắn MinIO/S3)."""
+
+    def __init__(self, base_dir: str) -> None:
+        self._root = Path(base_dir).resolve()
+        self._root.mkdir(parents=True, exist_ok=True)
+
+    def _resolve_path(self, bucket: str, key: str) -> Path:
+        safe_bucket = bucket.replace("/", "_").replace("..", "_")
+        rel_parts = [p for p in key.replace("\\", "/").split("/") if p and p not in {".", ".."}]
+        target = (self._root / safe_bucket / Path(*rel_parts)).resolve()
+        if self._root not in target.parents and target != self._root:
+            raise ValueError("Đường dẫn lưu trữ không hợp lệ.")
+        return target
+
+    def put_object(self, bucket: str, key: str, data: bytes, content_type: str) -> None:
+        path = self._resolve_path(bucket, key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def get_object(self, bucket: str, key: str) -> bytes:
+        path = self._resolve_path(bucket, key)
+        return path.read_bytes()
+
+    def delete_object(self, bucket: str, key: str) -> None:
+        path = self._resolve_path(bucket, key)
+        if path.exists() and path.is_file():
+            path.unlink()
+
+    def object_exists(self, bucket: str, key: str) -> bool:
+        path = self._resolve_path(bucket, key)
+        return path.exists() and path.is_file()
+
+    def get_bucket_stats(self, bucket: str) -> dict[str, int]:
+        bucket_dir = (self._root / bucket.replace("/", "_").replace("..", "_")).resolve()
+        if not bucket_dir.exists():
+            return {"object_count": 0, "total_bytes": 0}
+        count = 0
+        total_bytes = 0
+        for p in bucket_dir.rglob("*"):
+            if p.is_file():
+                count += 1
+                total_bytes += p.stat().st_size
+        return {"object_count": count, "total_bytes": total_bytes}
+
+
 def create_download_token(file_id: str, expires_in_seconds: int = 900) -> str:
     """Tạo chữ ký HMAC có thời hạn ngắn cho URL tải tệp."""
     settings = get_settings()
@@ -161,5 +208,9 @@ _storage_backend: ObjectStorageBackend | None = None
 def get_storage_backend() -> ObjectStorageBackend:
     global _storage_backend
     if _storage_backend is None:
-        _storage_backend = S3StorageBackend()
+        settings = get_settings()
+        if settings.storage_backend.strip().lower() == "local" or not settings.s3_endpoint_url.strip():
+            _storage_backend = LocalDiskStorageBackend(settings.local_storage_dir)
+        else:
+            _storage_backend = S3StorageBackend()
     return _storage_backend

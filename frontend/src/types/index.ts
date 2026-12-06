@@ -13,10 +13,22 @@ export interface UserProfile {
   id: string;
   email: string;
   full_name: string;
+  avatar_url?: string | null;
+  auth_provider?: string;
   is_verified: boolean;
   is_active: boolean;
   roles: string[];
   created_at: string;
+}
+
+export interface GoogleOAuthStartData {
+  authorization_url: string;
+  expires_in_seconds: number;
+}
+
+export interface GoogleOAuthCallbackData extends AuthTokenData {
+  next_path: string;
+  is_new_user: boolean;
 }
 
 export interface AuthTokenData {
@@ -45,6 +57,7 @@ export interface ToolItem {
   status: "active" | "planned" | "maintenance";
   is_popular: boolean;
   is_guest_allowed: boolean;
+  max_file_size_mb?: number;
   href: string;
 }
 
@@ -59,6 +72,7 @@ export interface ToolCategory {
 export interface ToolCatalog {
   total_tools: number;
   active_tools: number;
+  max_upload_size_mb?: number;
   categories: ToolCategory[];
 }
 
@@ -134,4 +148,98 @@ export interface HistoryItem {
   output_filename?: string | null;
   download_url?: string | null;
   created_at: string;
+}
+
+export interface PdfPreviewInfo {
+  file_id: string;
+  filename: string;
+  size_bytes: number;
+  page_count: number;
+  preview_token: string;
+  preview_url_template: string;
+}
+
+export interface SplitOutputItem {
+  file_id: string;
+  filename: string;
+  size_bytes: number;
+  page_count: number;
+  page_label: string;
+  download_url: string;
+}
+
+export interface PdfSplitResult {
+  job_id: string;
+  source_file_id: string;
+  input_filename: string;
+  input_size_bytes: number;
+  total_pages: number;
+  mode: string;
+  output_files: SplitOutputItem[];
+  zip_file_id?: string | null;
+  zip_filename?: string | null;
+  zip_size_bytes?: number | null;
+  zip_download_url?: string | null;
+  message: string;
+  created_at: string;
+}
+
+export interface SignatureItem {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  file_id: string;
+  image_url: string;
+  created_at: string;
+}
+
+export interface ImageHistoryRecord {
+  history_id: string;
+  job_id: string;
+  output_file_id?: string | null;
+  output_filename?: string | null;
+  download_url?: string | null;
+}
+
+export interface PageDiffItem {
+  page_number: number;
+  similarity_percent: number;
+  added_lines: string[];
+  removed_lines: string[];
+  is_changed: boolean;
+}
+
+export interface PdfCompareResult {
+  job_id: string;
+  file_a_name: string;
+  file_b_name: string;
+  total_pages_a: number;
+  total_pages_b: number;
+  overall_similarity_percent: number;
+  changed_pages_count: number;
+  page_diffs: PageDiffItem[];
+  report_file_id: string;
+  report_filename: string;
+  report_download_url: string;
+  message: string;
+  created_at: string;
+}
+
+export interface SignatureItem {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  file_id: string;
+  image_url: string;
+  created_at: string;
+}
+
+export interface ImageHistoryRecord {
+  history_id: string;
+  job_id: string;
+  output_file_id?: string | null;
+  output_filename?: string | null;
+  download_url?: string | null;
 }

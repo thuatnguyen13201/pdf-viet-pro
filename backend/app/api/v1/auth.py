@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Cookie, Depends, Header, Request, Response, status
+from urllib.parse import quote
+
+from fastapi import APIRouter, Cookie, Depends, Header, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from app.api.v1.deps import (
     ACCESS_COOKIE_NAME,
@@ -14,6 +17,7 @@ from app.api.v1.deps import (
 )
 from app.core.config import get_settings
 from app.core.csrf import generate_csrf_token, set_csrf_cookie
+from app.core.exceptions import AppException
 from app.core.rate_limit import rate_limit_dependency
 from app.models.billing_admin import AuditLog
 from app.models.user import User
@@ -21,6 +25,10 @@ from app.repositories.user_repo import UserRepository
 from app.schemas.auth import (
     AuthTokenResponse,
     ForgotPasswordRequest,
+    GoogleOAuthCallbackRequest,
+    GoogleOAuthCallbackResponse,
+    GoogleOAuthStartRequest,
+    GoogleOAuthStartResponse,
     GuestSessionResponse,
     LoginRequest,
     RegisterRequest,
@@ -30,19 +38,23 @@ from app.schemas.auth import (
 )
 from app.schemas.common import ApiResponse
 from app.services.auth_service import AuthService
+from app.services.google_oauth_service import GoogleOAuthService
 
 router = APIRouter(prefix="/auth", tags=["Xác thực & Phiên khách"])
 
 
-def _set_auth_cookie(response: Response, token: str) -> None:
+def _set_auth_cookie(
+    response: Response, token: str, max_age_minutes: Optional[int] = None
+) -> None:
     settings = get_settings()
+    ttl_minutes = max_age_minutes or settings.access_token_expire_minutes
     response.set_cookie(
         key=ACCESS_COOKIE_NAME,
         value=token,
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
-        max_age=settings.access_token_expire_minutes * 60,
+        max_age=ttl_minutes * 60,
         path="/",
     )
 
@@ -92,11 +104,103 @@ def login(
     repo: UserRepository = Depends(get_user_repo),
 ) -> ApiResponse[AuthTokenResponse]:
     result = AuthService(repo).login(payload)
-    _set_auth_cookie(response, result.access_token)
+    _set_auth_cookie(response, result.access_token, max_age_minutes=result.expires_in_minutes)
     set_csrf_cookie(response, generate_csrf_token())
     return ApiResponse(
         success=True,
         message="Đăng nhập thành công.",
+        data=result,
+    )
+
+
+@router.get(
+    "/google/config",
+    response_model=ApiResponse[dict],
+    summary="Kiểm tra trạng thái & Redirect URI chuẩn của Google OAuth (không lộ Secret)",
+)
+def google_oauth_config(
+    repo: UserRepository = Depends(get_user_repo),
+) -> ApiResponse[dict]:
+    return ApiResponse(success=True, data=GoogleOAuthService(repo).get_public_config())
+
+
+@router.post(
+    "/google/start",
+    response_model=ApiResponse[GoogleOAuthStartResponse],
+    dependencies=[Depends(rate_limit_dependency("login"))],
+    summary="Khởi tạo URL xác thực Google OAuth 2.0 + PKCE",
+)
+def google_oauth_start(
+    payload: GoogleOAuthStartRequest,
+    repo: UserRepository = Depends(get_user_repo),
+) -> ApiResponse[GoogleOAuthStartResponse]:
+    data = GoogleOAuthService(repo).start_oauth(
+        next_path=payload.next_path,
+        redirect_origin=payload.redirect_origin,
+    )
+    return ApiResponse(success=True, data=data)
+
+
+@router.get(
+    "/google/callback",
+    dependencies=[Depends(rate_limit_dependency("login"))],
+    summary="Xử lý Google OAuth Callback trực tiếp trên Backend (GET redirect, không lộ token trên URL)",
+)
+def google_oauth_callback_get(
+    request: Request,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+    repo: UserRepository = Depends(get_user_repo),
+) -> RedirectResponse:
+    fe_base = get_settings().frontend_url.rstrip("/")
+    if error == "access_denied":
+        return RedirectResponse(url=f"{fe_base}/login?notice=google_cancelled", status_code=status.HTTP_302_FOUND)
+    if error:
+        return RedirectResponse(url=f"{fe_base}/login?oauth_error=GOOGLE_CALLBACK_ERROR", status_code=status.HTTP_302_FOUND)
+    if not code or not state:
+        return RedirectResponse(url=f"{fe_base}/login?oauth_error=INVALID_OAUTH_CALLBACK", status_code=status.HTTP_302_FOUND)
+
+    try:
+        result = GoogleOAuthService(repo).complete_callback(
+            code=code,
+            state_raw=state,
+            ip_address=get_client_ip(request),
+        )
+    except AppException as exc:
+        return RedirectResponse(
+            url=f"{fe_base}/login?oauth_error={quote(exc.code, safe='')}",
+            status_code=status.HTTP_302_FOUND,
+        )
+
+    redirect_resp = RedirectResponse(url=f"{fe_base}{result.next_path}", status_code=status.HTTP_302_FOUND)
+    _set_auth_cookie(redirect_resp, result.access_token, max_age_minutes=result.expires_in_minutes)
+    set_csrf_cookie(redirect_resp, generate_csrf_token())
+    return redirect_resp
+
+
+@router.post(
+    "/google/callback",
+    response_model=ApiResponse[GoogleOAuthCallbackResponse],
+    dependencies=[Depends(rate_limit_dependency("login"))],
+    summary="Hoàn tất xác thực Google OAuth Callback và cấp phiên JWT",
+)
+def google_oauth_callback(
+    payload: GoogleOAuthCallbackRequest,
+    request: Request,
+    response: Response,
+    repo: UserRepository = Depends(get_user_repo),
+) -> ApiResponse[GoogleOAuthCallbackResponse]:
+    result = GoogleOAuthService(repo).complete_callback(
+        code=payload.code,
+        state_raw=payload.state,
+        ip_address=get_client_ip(request),
+    )
+    _set_auth_cookie(response, result.access_token, max_age_minutes=result.expires_in_minutes)
+    set_csrf_cookie(response, generate_csrf_token())
+    return ApiResponse(
+        success=True,
+        message="Đăng nhập Google thành công.",
         data=result,
     )
 

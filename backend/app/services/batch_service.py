@@ -29,6 +29,10 @@ from app.schemas.batch import (
     BatchSummaryResponse,
 )
 from app.services.antivirus_service import AntivirusService
+from app.services.runtime_settings_helper import (
+    get_effective_batch_max_files,
+    get_effective_max_upload_mb,
+)
 from app.services.storage_service import (
     ObjectStorageBackend,
     create_download_token,
@@ -529,9 +533,10 @@ class BatchService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        if len(uploaded_files) > self.settings.batch_max_files:
+        max_batch_files = get_effective_batch_max_files(self.db)
+        if len(uploaded_files) > max_batch_files:
             raise AppException(
-                message=f"Mỗi batch chỉ hỗ trợ tối đa {self.settings.batch_max_files} tệp.",
+                message=f"Mỗi batch chỉ hỗ trợ tối đa {max_batch_files} tệp.",
                 code="BATCH_FILE_LIMIT_EXCEEDED",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
@@ -571,6 +576,8 @@ class BatchService:
                 )
 
         # Kiểm tra rỗng, dung lượng và quét ClamAV cho toàn bộ tệp trước khi tạo Batch
+        effective_max_mb = get_effective_max_upload_mb(self.db)
+        effective_max_bytes = effective_max_mb * 1024 * 1024
         sanitized_files: list[tuple[str, str, bytes]] = []
         for fname, mime_type, raw_bytes in uploaded_files:
             if not raw_bytes:
@@ -579,9 +586,9 @@ class BatchService:
                     code="EMPTY_FILE",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
-            if len(raw_bytes) > self.settings.max_upload_bytes:
+            if len(raw_bytes) > effective_max_bytes:
                 raise AppException(
-                    message=f"Tệp '{fname}' vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
+                    message=f"Tệp '{fname}' vượt quá giới hạn {effective_max_mb} MB.",
                     code="FILE_TOO_LARGE",
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 )

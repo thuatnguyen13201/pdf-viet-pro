@@ -46,6 +46,8 @@ def _to_user_profile(user: User) -> UserProfileResponse:
         id=user.id,
         email=user.email,
         full_name=user.full_name,
+        avatar_url=user.avatar_url,
+        auth_provider=user.auth_provider,
         is_verified=user.is_verified,
         verified_at=user.verified_at,
         is_active=user.is_active,
@@ -129,14 +131,20 @@ class AuthService:
         )
         self.repo.db.commit()
         profile = _to_user_profile(user)
+        expire_minutes = (
+            self.settings.remember_me_expire_days * 24 * 60
+            if payload.remember_me
+            else self.settings.access_token_expire_minutes
+        )
         token = create_access_token(
             subject=str(user.id),
             roles=profile.roles,
             token_version=user.token_version,
+            expires_delta=timedelta(minutes=expire_minutes),
         )
         return AuthTokenResponse(
             access_token=token,
-            expires_in_minutes=self.settings.access_token_expire_minutes,
+            expires_in_minutes=expire_minutes,
             user=profile,
         )
 

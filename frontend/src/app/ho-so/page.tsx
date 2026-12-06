@@ -13,14 +13,14 @@ import {
   ShieldCheck,
   User,
 } from "lucide-react";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { useSessionState } from "@/hooks/useGuestSession";
 import { ApiClientError } from "@/services/apiClient";
 import { authService, type UserProfileDetail } from "@/services/authService";
 
 export default function UserProfilePage() {
+  const { setUser, refreshSession } = useSessionState();
   const [profile, setProfile] = useState<UserProfileDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [fullName, setFullName] = useState("");
@@ -49,6 +49,8 @@ export default function UserProfilePage() {
     try {
       const updated = await authService.updateProfile(fullName);
       setProfile(updated);
+      setUser(updated);
+      await refreshSession();
       setStatusMsg("Đã cập nhật tên hiển thị thành công.");
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : "Cập nhật thất bại.");
@@ -86,8 +88,7 @@ export default function UserProfilePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
-      <Header />
+    <div className="bg-[#F5F7FA]">
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
         <h1 className="text-2xl font-bold text-slate-900">Hồ sơ tài khoản</h1>
 
@@ -247,7 +248,6 @@ export default function UserProfilePage() {
           </div>
         )}
       </main>
-      <Footer />
     </div>
   );
 }

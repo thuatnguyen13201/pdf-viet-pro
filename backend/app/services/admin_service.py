@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any, Optional
 
 from fastapi import status
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -748,8 +748,17 @@ class AdminService:
             select(SystemSetting).where(SystemSetting.key == _SYSTEM_SETTINGS_KEY)
         )
         current = dict(row.value_json) if row and isinstance(row.value_json, dict) else {}
+        prev_max_mb = int(current.get("max_upload_size_mb", self.settings.max_upload_size_mb))
         updates = payload.model_dump(exclude_unset=True)
         current.update(updates)
+
+        if "max_upload_size_mb" in updates:
+            new_max_mb = int(updates["max_upload_size_mb"])
+            self.db.execute(
+                update(Tool)
+                .where(Tool.max_file_size_mb.in_([prev_max_mb, 50]))
+                .values(max_file_size_mb=new_max_mb)
+            )
 
         if row is None:
             row = SystemSetting(

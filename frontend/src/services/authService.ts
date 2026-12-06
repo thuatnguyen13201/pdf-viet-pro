@@ -1,5 +1,11 @@
 import { apiRequest } from "@/services/apiClient";
-import type { AuthTokenData, GuestSessionData, UserProfile } from "@/types";
+import type {
+  AuthTokenData,
+  GoogleOAuthCallbackData,
+  GoogleOAuthStartData,
+  GuestSessionData,
+  UserProfile,
+} from "@/types";
 import type { LoginFormValues, RegisterFormValues } from "@/validators/auth";
 
 export interface UserProfileDetail extends UserProfile {
@@ -22,10 +28,37 @@ export const authService = {
     return data;
   },
 
-  async login(values: LoginFormValues): Promise<AuthTokenData> {
+  async login(values: LoginFormValues & { remember_me?: boolean }): Promise<AuthTokenData> {
     const data = await apiRequest<AuthTokenData>("/auth/login", {
       method: "POST",
-      body: JSON.stringify(values),
+      body: JSON.stringify({
+        email: values.email,
+        password: values.password,
+        remember_me: Boolean(values.remember_me),
+      }),
+    });
+    if (typeof window !== "undefined") {
+      localStorage.setItem("pdfviet_access_token", data.access_token);
+    }
+    return data;
+  },
+
+  async startGoogleOAuth(nextPath = "/"): Promise<GoogleOAuthStartData> {
+    const redirectOrigin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    return apiRequest<GoogleOAuthStartData>("/auth/google/start", {
+      method: "POST",
+      body: JSON.stringify({
+        next_path: nextPath,
+        redirect_origin: redirectOrigin,
+      }),
+    });
+  },
+
+  async completeGoogleOAuth(code: string, state: string): Promise<GoogleOAuthCallbackData> {
+    const data = await apiRequest<GoogleOAuthCallbackData>("/auth/google/callback", {
+      method: "POST",
+      body: JSON.stringify({ code, state }),
     });
     if (typeof window !== "undefined") {
       localStorage.setItem("pdfviet_access_token", data.access_token);
@@ -34,9 +67,12 @@ export const authService = {
   },
 
   async logout(): Promise<void> {
-    await apiRequest<{ logged_out: boolean }>("/auth/logout", { method: "POST" });
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("pdfviet_access_token");
+    try {
+      await apiRequest<{ logged_out: boolean }>("/auth/logout", { method: "POST" });
+    } finally {
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("pdfviet_access_token");
+      }
     }
   },
 

@@ -19,8 +19,17 @@ from app.models.processing import ProcessingJob, ProcessingResult, UserHistory
 from app.models.tool import Tool, ToolCategory
 from app.models.user import GuestSession, User
 from app.repositories.user_repo import UserRepository
-from app.schemas.pdf import HistoryItemResponse, PdfProcessResultResponse
+from app.schemas.pdf import (
+    HistoryItemResponse,
+    PageDiffItem,
+    PdfCompareResultResponse,
+    PdfPreviewInfoResponse,
+    PdfProcessResultResponse,
+    PdfSplitResultResponse,
+    SplitOutputItem,
+)
 from app.services.antivirus_service import AntivirusService
+from app.services.runtime_settings_helper import get_effective_max_upload_mb
 from app.services.storage_service import (
     ObjectStorageBackend,
     create_download_token,
@@ -76,17 +85,49 @@ class PdfToolService:
                         description=item.description,
                         status=item.status,
                         is_guest_allowed=item.is_guest_allowed,
+                        max_file_size_mb=get_effective_max_upload_mb(self.db),
                         is_popular=item.is_popular,
                     )
                     self.db.add(tool)
                     self.db.flush()
                     return tool
 
+        if tool_slug == "compare-pdf":
+            return self._ensure_compare_tool_record()
+
         raise AppException(
             message=f"Không tìm thấy công cụ '{tool_slug}'.",
             code="TOOL_NOT_FOUND",
             status_code=status.HTTP_404_NOT_FOUND,
         )
+
+    def _ensure_compare_tool_record(self) -> Tool:
+        tool = self.db.scalar(select(Tool).where(Tool.slug == "compare-pdf"))
+        if tool is not None:
+            return tool
+        cat = self.db.scalar(select(ToolCategory).where(ToolCategory.slug == "ghep-va-tach"))
+        if cat is None:
+            cat = ToolCategory(
+                slug="ghep-va-tach",
+                name="Ghép và tách",
+                description="Xử lý ghép, tách và đối chiếu tài liệu PDF.",
+            )
+            self.db.add(cat)
+            self.db.flush()
+        tool = Tool(
+            category_id=cat.id,
+            tool_number=52,
+            slug="compare-pdf",
+            name="So sánh tài liệu PDF",
+            description="Đối chiếu sự khác biệt nội dung từng trang giữa hai phiên bản PDF.",
+            status="active",
+            is_guest_allowed=True,
+            max_file_size_mb=get_effective_max_upload_mb(self.db),
+            is_popular=False,
+        )
+        self.db.add(tool)
+        self.db.flush()
+        return tool
 
     def _check_guest_quota(self, guest_session: Optional[GuestSession], user: Optional[User]) -> None:
         if user is not None or guest_session is None:
@@ -146,6 +187,405 @@ class PdfToolService:
         self.db.flush()
         return stored
 
+    def _validate_and_load_upload(self, filename: str, raw_bytes: bytes) -> tuple[str, bytes]:
+        if not raw_bytes:
+            raise AppException(
+                message=f"Tệp '{filename}' bị rỗng (0 byte).",
+                code="EMPTY_FILE",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        effective_max_mb = get_effective_max_upload_mb(self.db)
+        effective_max_bytes = effective_max_mb * 1024 * 1024
+        if len(raw_bytes) > effective_max_bytes:
+            raise AppException(
+                message=f"Tệp '{filename}' vượt quá giới hạn {effective_max_mb} MB.",
+                code="FILE_TOO_LARGE",
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+        safe_name = self._sanitize_filename(filename)
+        self.antivirus.scan_bytes(raw_bytes, safe_name)
+        return safe_name, raw_bytes
+
+    def _get_accessible_stored_file(
+        self,
+        file_id: uuid.UUID,
+        token: Optional[str],
+        user: Optional[User],
+        guest_session: Optional[GuestSession],
+    ) -> StoredFile:
+        stored = self.db.scalar(
+            select(StoredFile).where(StoredFile.id == file_id, StoredFile.deleted_at.is_(None))
+        )
+        if stored is None:
+            raise AppException(
+                message="Không tìm thấy tệp hoặc tệp đã hết hạn.",
+                code="FILE_NOT_FOUND",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
+        now = utc_now()
+        expires_at = (
+            stored.expires_at
+            if stored.expires_at.tzinfo is not None
+            else stored.expires_at.replace(tzinfo=now.tzinfo)
+        )
+        if expires_at <= now:
+            raise AppException(
+                message="Tệp đã hết hạn lưu trữ.",
+                code="FILE_EXPIRED",
+                status_code=status.HTTP_410_GONE,
+            )
+
+        has_valid_token = bool(token and verify_download_token(str(file_id), token))
+        owns_as_user = bool(user is not None and stored.owner_user_id == user.id)
+        owns_as_guest = bool(
+            guest_session is not None and stored.guest_session_id == guest_session.id
+        )
+        if not (has_valid_token or owns_as_user or owns_as_guest):
+            raise AppException(
+                message="Bạn không có quyền truy cập tệp này.",
+                code="FORBIDDEN_FILE_ACCESS",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
+        return stored
+
+    def inspect_and_store_pdf(
+        self,
+        filename: str,
+        mime_type: Optional[str],
+        raw_bytes: bytes,
+        user: Optional[User] = None,
+        guest_session: Optional[GuestSession] = None,
+    ) -> PdfPreviewInfoResponse:
+        safe_name, verified_bytes = self._validate_and_load_upload(filename, raw_bytes)
+        page_count = self.engine.inspect_pdf_pages(verified_bytes, safe_name)
+        stored = self._save_stored_file(
+            filename=safe_name,
+            raw_bytes=verified_bytes,
+            mime_type=mime_type or "application/pdf",
+            extension="pdf",
+            storage_prefix="uploads",
+            page_count=page_count,
+            user=user,
+            guest_session=guest_session,
+        )
+        self.db.commit()
+        preview_token = create_download_token(str(stored.id))
+        return PdfPreviewInfoResponse(
+            file_id=stored.id,
+            filename=stored.original_filename,
+            size_bytes=stored.size_bytes,
+            page_count=page_count,
+            preview_token=preview_token,
+            preview_url_template=(
+                f"{self.settings.api_v1_prefix}/pdf/preview/{stored.id}/page/{{page}}"
+                f"?token={preview_token}"
+            ),
+        )
+
+    def render_pdf_page_preview(
+        self,
+        file_id: uuid.UUID,
+        page_number: int,
+        token: Optional[str],
+        user: Optional[User],
+        guest_session: Optional[GuestSession],
+        dpi: int = 84,
+    ) -> bytes:
+        stored = self._get_accessible_stored_file(file_id, token, user, guest_session)
+        raw_bytes = self.storage.get_object(bucket=stored.bucket, key=stored.storage_key)
+        return self.engine.render_page_thumbnail_png(
+            raw_bytes=raw_bytes,
+            filename=stored.original_filename,
+            page_number=page_number,
+            dpi=dpi,
+        )
+
+    def split_pdf_advanced(
+        self,
+        mode: str,
+        ranges: list[dict[str, int]] | None = None,
+        exclude_pages: str = "",
+        custom_range: str = "",
+        pages_per_file: int = 1,
+        output_prefix: Optional[str] = None,
+        compress: bool = True,
+        file_id: Optional[uuid.UUID] = None,
+        preview_token: Optional[str] = None,
+        uploaded_file: Optional[tuple[str, str | None, bytes]] = None,
+        user: Optional[User] = None,
+        guest_session: Optional[GuestSession] = None,
+    ) -> PdfSplitResultResponse:
+        self._check_guest_quota(guest_session, user)
+
+        if file_id is not None:
+            source_file = self._get_accessible_stored_file(file_id, preview_token, user, guest_session)
+            raw_bytes = self.storage.get_object(bucket=source_file.bucket, key=source_file.storage_key)
+            safe_name = source_file.original_filename
+            total_input_bytes = len(raw_bytes)
+        elif uploaded_file is not None:
+            fname, mime, raw_bytes = uploaded_file
+            safe_name, raw_bytes = self._validate_and_load_upload(fname, raw_bytes)
+            total_input_bytes = len(raw_bytes)
+            page_count_in = self.engine.inspect_pdf_pages(raw_bytes, safe_name)
+            source_file = self._save_stored_file(
+                filename=safe_name,
+                raw_bytes=raw_bytes,
+                mime_type=mime or "application/pdf",
+                extension="pdf",
+                storage_prefix="uploads",
+                page_count=page_count_in,
+                user=user,
+                guest_session=guest_session,
+            )
+        else:
+            raise AppException(
+                message="Vui lòng tải lên tệp PDF hoặc chọn tệp đã tải lên trước đó.",
+                code="NO_FILES_PROVIDED",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        tool_slug_map = {
+            "ranges": "split-page-range",
+            "each_page": "split-each-page",
+            "custom": "split-page-range",
+            "fixed_group": "split-multi-files",
+        }
+        tool_slug = tool_slug_map.get(mode, "split-page-range")
+        tool = self._ensure_tool_record(tool_slug)
+
+        split_res = self.engine.split_detailed(
+            raw_bytes=raw_bytes,
+            filename=safe_name,
+            mode=mode,
+            ranges=ranges,
+            exclude_pages=exclude_pages,
+            custom_range=custom_range,
+            pages_per_file=pages_per_file,
+            output_prefix=output_prefix,
+            compress=compress,
+        )
+
+        now = utc_now()
+        options_snapshot = {
+            "mode": mode,
+            "ranges": ranges or [],
+            "exclude_pages": exclude_pages,
+            "custom_range": custom_range,
+            "pages_per_file": pages_per_file,
+            "output_prefix": output_prefix or "",
+            "compress": compress,
+        }
+        job = ProcessingJob(
+            owner_user_id=user.id if user else None,
+            guest_session_id=guest_session.id if guest_session else None,
+            tool_id=tool.id,
+            source_file_id=source_file.id,
+            status="Completed",
+            progress_percent=100,
+            options_json=options_snapshot,
+            started_at=now,
+            completed_at=now,
+        )
+        self.db.add(job)
+        self.db.flush()
+
+        output_items: list[SplitOutputItem] = []
+        primary_output_file: Optional[StoredFile] = None
+
+        for part in split_res.parts:
+            stored_part = self._save_stored_file(
+                filename=part.filename,
+                raw_bytes=part.data,
+                mime_type="application/pdf",
+                extension="pdf",
+                storage_prefix="outputs",
+                page_count=part.page_count,
+                user=user,
+                guest_session=guest_session,
+            )
+            if primary_output_file is None:
+                primary_output_file = stored_part
+            tok = create_download_token(str(stored_part.id))
+            output_items.append(
+                SplitOutputItem(
+                    file_id=stored_part.id,
+                    filename=stored_part.original_filename,
+                    size_bytes=stored_part.size_bytes,
+                    page_count=part.page_count,
+                    page_label=part.page_label,
+                    download_url=f"{self.settings.api_v1_prefix}/files/{stored_part.id}/download?token={tok}",
+                )
+            )
+
+        zip_stored: Optional[StoredFile] = None
+        zip_url: Optional[str] = None
+        if split_res.zip_bytes is not None and split_res.zip_filename:
+            zip_stored = self._save_stored_file(
+                filename=split_res.zip_filename,
+                raw_bytes=split_res.zip_bytes,
+                mime_type="application/zip",
+                extension="zip",
+                storage_prefix="outputs",
+                page_count=split_res.total_pages,
+                user=user,
+                guest_session=guest_session,
+            )
+            ztok = create_download_token(str(zip_stored.id))
+            zip_url = f"{self.settings.api_v1_prefix}/files/{zip_stored.id}/download?token={ztok}"
+
+        primary_target = (
+            zip_stored if (len(output_items) > 1 and zip_stored is not None) else primary_output_file
+        )
+        if primary_target is not None:
+            self.db.add(
+                ProcessingResult(
+                    job_id=job.id,
+                    output_file_id=primary_target.id,
+                    input_size_bytes=total_input_bytes,
+                    output_size_bytes=primary_target.size_bytes,
+                    metadata_json={
+                        "mode": mode,
+                        "output_count": len(output_items),
+                        "files": [o.filename for o in output_items],
+                    },
+                )
+            )
+
+        self.db.add(
+            UserHistory(
+                user_id=user.id if user else None,
+                guest_session_id=guest_session.id if guest_session else None,
+                job_id=job.id,
+                tool_slug=tool.slug,
+                action_summary=f"Tách PDF ({len(output_items)} tệp): {safe_name}",
+                status="Completed",
+            )
+        )
+        self.db.commit()
+
+        if guest_session is not None and user is None:
+            self.user_repo.increment_guest_usage(guest_session)
+
+        return PdfSplitResultResponse(
+            job_id=job.id,
+            source_file_id=source_file.id,
+            input_filename=safe_name,
+            input_size_bytes=total_input_bytes,
+            total_pages=split_res.total_pages,
+            mode=mode,
+            output_files=output_items,
+            zip_file_id=zip_stored.id if zip_stored else None,
+            zip_filename=zip_stored.original_filename if zip_stored else None,
+            zip_size_bytes=zip_stored.size_bytes if zip_stored else None,
+            zip_download_url=zip_url,
+            message=f"Đã tách '{safe_name}' thành {len(output_items)} tệp PDF thành công.",
+            created_at=job.created_at,
+        )
+
+    def compare_pdfs_advanced(
+        self,
+        file_a: tuple[str, Optional[str], bytes],
+        file_b: tuple[str, Optional[str], bytes],
+        user: Optional[User] = None,
+        guest_session: Optional[GuestSession] = None,
+    ) -> PdfCompareResultResponse:
+        self._check_guest_quota(guest_session, user)
+        name_a, mime_a, bytes_a = file_a
+        name_b, mime_b, bytes_b = file_b
+        safe_a, bytes_a = self._validate_and_load_upload(name_a, bytes_a)
+        safe_b, bytes_b = self._validate_and_load_upload(name_b, bytes_b)
+
+        comp = self.engine.compare_pdfs_detailed(safe_a, bytes_a, safe_b, bytes_b)
+        tool = self._ensure_compare_tool_record()
+
+        source_a = self._save_stored_file(
+            filename=safe_a,
+            raw_bytes=bytes_a,
+            mime_type=mime_a or "application/pdf",
+            extension="pdf",
+            storage_prefix="uploads",
+            page_count=comp.total_pages_a,
+            user=user,
+            guest_session=guest_session,
+        )
+        now = utc_now()
+        job = ProcessingJob(
+            owner_user_id=user.id if user else None,
+            guest_session_id=guest_session.id if guest_session else None,
+            tool_id=tool.id,
+            source_file_id=source_a.id,
+            status="Completed",
+            progress_percent=100,
+            options_json={"file_b": safe_b},
+            started_at=now,
+            completed_at=now,
+        )
+        self.db.add(job)
+        self.db.flush()
+
+        report_stored = self._save_stored_file(
+            filename=comp.report_filename,
+            raw_bytes=comp.report_pdf_bytes,
+            mime_type="application/pdf",
+            extension="pdf",
+            storage_prefix="outputs",
+            page_count=max(1, len(comp.page_diffs)),
+            user=user,
+            guest_session=guest_session,
+        )
+        self.db.add(
+            ProcessingResult(
+                job_id=job.id,
+                output_file_id=report_stored.id,
+                input_size_bytes=len(bytes_a) + len(bytes_b),
+                output_size_bytes=len(comp.report_pdf_bytes),
+                metadata_json={
+                    "overall_similarity_percent": comp.overall_similarity_percent,
+                    "changed_pages_count": comp.changed_pages_count,
+                },
+            )
+        )
+        self.db.add(
+            UserHistory(
+                user_id=user.id if user else None,
+                guest_session_id=guest_session.id if guest_session else None,
+                job_id=job.id,
+                tool_slug="compare-pdf",
+                action_summary=f"So sánh PDF: {safe_a} vs {safe_b}",
+                status="Completed",
+            )
+        )
+        self.db.commit()
+        if guest_session is not None and user is None:
+            self.user_repo.increment_guest_usage(guest_session)
+
+        tok = create_download_token(str(report_stored.id))
+        return PdfCompareResultResponse(
+            job_id=job.id,
+            file_a_name=safe_a,
+            file_b_name=safe_b,
+            total_pages_a=comp.total_pages_a,
+            total_pages_b=comp.total_pages_b,
+            overall_similarity_percent=comp.overall_similarity_percent,
+            changed_pages_count=comp.changed_pages_count,
+            page_diffs=[
+                PageDiffItem(
+                    page_number=d.page_number,
+                    similarity_percent=d.similarity_percent,
+                    added_lines=d.added_lines,
+                    removed_lines=d.removed_lines,
+                    is_changed=d.is_changed,
+                )
+                for d in comp.page_diffs
+            ],
+            report_file_id=report_stored.id,
+            report_filename=report_stored.original_filename,
+            report_download_url=f"{self.settings.api_v1_prefix}/files/{report_stored.id}/download?token={tok}",
+            message=f"Đã so sánh xong ({comp.overall_similarity_percent}% tương đồng, {comp.changed_pages_count} trang có khác biệt).",
+            created_at=job.created_at,
+        )
+
     def process_tool(
         self,
         tool_slug: str,
@@ -163,6 +603,8 @@ class PdfToolService:
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        effective_max_mb = get_effective_max_upload_mb(self.db)
+        effective_max_bytes = effective_max_mb * 1024 * 1024
         total_input_bytes = 0
         normalized_inputs: list[tuple[str, bytes]] = []
         for fname, _, raw_bytes in uploaded_files:
@@ -172,9 +614,9 @@ class PdfToolService:
                     code="EMPTY_FILE",
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
-            if len(raw_bytes) > self.settings.max_upload_bytes:
+            if len(raw_bytes) > effective_max_bytes:
                 raise AppException(
-                    message=f"Tệp '{fname}' vượt quá giới hạn {self.settings.max_upload_size_mb} MB.",
+                    message=f"Tệp '{fname}' vượt quá giới hạn {effective_max_mb} MB.",
                     code="FILE_TOO_LARGE",
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 )
@@ -198,11 +640,12 @@ class PdfToolService:
                 code="TOOL_REQUIRES_MEMBER",
                 status_code=status.HTTP_403_FORBIDDEN,
             )
-        tool_max_bytes = min(self.settings.max_upload_bytes, int(tool.max_file_size_mb or 50) * 1024 * 1024)
+        tool_max_mb = min(effective_max_mb, int(tool.max_file_size_mb or effective_max_mb))
+        tool_max_bytes = tool_max_mb * 1024 * 1024
         for fname, raw_bytes in normalized_inputs:
             if len(raw_bytes) > tool_max_bytes:
                 raise AppException(
-                    message=f"Tệp '{fname}' vượt quá giới hạn {tool.max_file_size_mb} MB cho công cụ '{tool.name}'.",
+                    message=f"Tệp '{fname}' vượt quá giới hạn {tool_max_mb} MB cho công cụ '{tool.name}'.",
                     code="FILE_TOO_LARGE",
                     status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 )
@@ -322,42 +765,7 @@ class PdfToolService:
         user: Optional[User],
         guest_session: Optional[GuestSession],
     ) -> tuple[bytes, str, str]:
-        stored = self.db.scalar(
-            select(StoredFile).where(StoredFile.id == file_id, StoredFile.deleted_at.is_(None))
-        )
-        if stored is None:
-            raise AppException(
-                message="Không tìm thấy tệp hoặc tệp đã hết hạn.",
-                code="FILE_NOT_FOUND",
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
-
-        now = utc_now()
-        expires_at = (
-            stored.expires_at
-            if stored.expires_at.tzinfo is not None
-            else stored.expires_at.replace(tzinfo=now.tzinfo)
-        )
-        if expires_at <= now:
-            raise AppException(
-                message="Tệp đã hết hạn lưu trữ.",
-                code="FILE_EXPIRED",
-                status_code=status.HTTP_410_GONE,
-            )
-
-        has_valid_token = bool(token and verify_download_token(str(file_id), token))
-        owns_as_user = bool(user is not None and stored.owner_user_id == user.id)
-        owns_as_guest = bool(
-            guest_session is not None and stored.guest_session_id == guest_session.id
-        )
-
-        if not (has_valid_token or owns_as_user or owns_as_guest):
-            raise AppException(
-                message="Bạn không có quyền tải xuống tệp này.",
-                code="FORBIDDEN_FILE_ACCESS",
-                status_code=status.HTTP_403_FORBIDDEN,
-            )
-
+        stored = self._get_accessible_stored_file(file_id, token, user, guest_session)
         data = self.storage.get_object(bucket=stored.bucket, key=stored.storage_key)
         encoded_name = quote(stored.original_filename)
         disposition = f"attachment; filename*=UTF-8''{encoded_name}"

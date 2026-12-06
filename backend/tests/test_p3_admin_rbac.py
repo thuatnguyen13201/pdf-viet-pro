@@ -142,11 +142,11 @@ def test_admin_rbac_blocks_non_admin_and_manages_full_platform(
             == 200
         )
 
-        # 6. Quản lý 48 công cụ & hiệu lực bảo trì thực tế
+        # 6. Quản lý công cụ & hiệu lực bảo trì thực tế
         tools_res = client.get("/api/v1/admin/tools", headers=admin_headers)
         assert tools_res.status_code == 200
         tools = tools_res.json()["data"]
-        assert len(tools) == 48
+        assert len(tools) == 51
         target_tool = next(t for t in tools if t["slug"] == "compress-light")
 
         t_patch = client.patch(
@@ -194,10 +194,16 @@ def test_admin_rbac_blocks_non_admin_and_manages_full_platform(
         set_patch = client.patch(
             "/api/v1/admin/settings",
             headers=admin_headers,
-            json={"max_upload_size_mb": 75, "ocr_default_dpi": 280},
+            json={"max_upload_size_mb": 100, "ocr_default_dpi": 280},
         )
         assert set_patch.status_code == 200
-        assert set_patch.json()["data"]["max_upload_size_mb"] == 75
+        assert set_patch.json()["data"]["max_upload_size_mb"] == 100
+
+        # Kiểm tra /api/v1/tools và bảng tools đồng bộ theo giới hạn 100 MB mới
+        cat_after = client.get("/api/v1/tools").json()["data"]
+        assert cat_after["max_upload_size_mb"] == 100
+        tools_after = client.get("/api/v1/admin/tools", headers=admin_headers).json()["data"]
+        assert all(t["max_file_size_mb"] == 100 for t in tools_after if t["slug"] != "compress-light" or t["max_file_size_mb"] == 100)
 
         audits = client.get("/api/v1/admin/audit-logs", headers=admin_headers).json()["data"]
         actions = {a["action"] for a in audits}

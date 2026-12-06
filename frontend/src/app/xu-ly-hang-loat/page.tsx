@@ -16,8 +16,6 @@ import {
   UploadCloud,
   XCircle,
 } from "lucide-react";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
 import { useSessionState } from "@/hooks/useGuestSession";
 import { ApiClientError } from "@/services/apiClient";
 import { authService } from "@/services/authService";
@@ -233,9 +231,7 @@ export default function BatchProcessingPage() {
     : null;
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-slate-900">
-      <Header />
-
+    <div className="bg-[#F5F7FA] text-slate-900">
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -681,8 +677,6 @@ export default function BatchProcessingPage() {
           </section>
         )}
       </main>
-
-      <Footer />
     </div>
   );
 }

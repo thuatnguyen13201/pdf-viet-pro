@@ -21,12 +21,12 @@ export function Footer() {
           </div>
 
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">Sản phẩm</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Công cụ chính</h3>
             <ul className="mt-3 space-y-2 text-sm text-slate-600">
-              <li><Link href="/cong-cu" className="hover:text-[#1769D2]">Tất cả 48 công cụ</Link></li>
-              <li><Link href="/ai-pdf" className="hover:text-[#1769D2]">AI đọc & tóm tắt PDF</Link></li>
-              <li><Link href="/cong-cu?category=ocr" className="hover:text-[#1769D2]">OCR tiếng Việt</Link></li>
-              <li><Link href="/#gia-dich-vu" className="hover:text-[#1769D2]">Giá dịch vụ</Link></li>
+              <li><Link href="/tach-pdf" className="hover:text-[#1769D2]">Tách PDF</Link></li>
+              <li><Link href="/xu-ly-pdf?tool=merge-pdf" className="hover:text-[#1769D2]">Ghép PDF</Link></li>
+              <li><Link href="/ai-pdf" className="hover:text-[#1769D2]">AI Assistant PDF</Link></li>
+              <li><Link href="/so-sanh-pdf" className="hover:text-[#1769D2]">So sánh PDF</Link></li>
             </ul>
           </div>
 

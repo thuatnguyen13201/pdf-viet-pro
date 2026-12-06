@@ -4,8 +4,6 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, KeyRound, Loader2 } from "lucide-react";
-import { Footer } from "@/components/layout/Footer";
-import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ApiClientError } from "@/services/apiClient";
@@ -152,12 +150,10 @@ function ForgotResetInner() {
 
 export default function ForgotPasswordPage() {
   return (
-    <div className="min-h-screen bg-[#F5F7FA]">
-      <Header />
+    <div className="bg-[#F5F7FA]">
       <Suspense fallback={<div className="py-16 text-center text-sm text-slate-500">Đang tải...</div>}>
         <ForgotResetInner />
       </Suspense>
-      <Footer />
     </div>
   );
 }

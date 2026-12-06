@@ -15,13 +15,12 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
-import { Header } from "@/components/layout/Header";
 import { useSessionState } from "@/hooks/useGuestSession";
 
 const ADMIN_NAV = [
   { href: "/admin", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/admin/users", label: "Người dùng", icon: Users },
-  { href: "/admin/tools", label: "48 Công cụ", icon: Wrench },
+  { href: "/admin/tools", label: "Quản lý Công cụ", icon: Wrench },
   { href: "/admin/jobs", label: "Công việc (Jobs)", icon: Briefcase },
   { href: "/admin/storage", label: "Lưu trữ & TTL", icon: HardDrive },
   { href: "/admin/settings", label: "Cấu hình hệ thống", icon: Settings },
@@ -43,8 +42,7 @@ export function AdminShell({
   const isAdmin = Boolean(user?.roles?.includes("admin"));
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-slate-900">
-      <Header />
+    <div className="bg-[#F5F7FA] text-slate-900">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {loading ? (
           <div className="flex items-center gap-2 py-12 text-sm text-slate-500">

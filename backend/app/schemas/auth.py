@@ -16,18 +16,36 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+    remember_me: bool = False
 
 
 class UserProfileResponse(BaseModel):
     id: uuid.UUID
     email: EmailStr
     full_name: str
+    avatar_url: Optional[str] = None
+    auth_provider: str = "local"
     is_verified: bool
     verified_at: Optional[datetime] = None
     is_active: bool
     roles: list[str]
     created_at: datetime
     last_login_at: Optional[datetime] = None
+
+
+class GoogleOAuthStartRequest(BaseModel):
+    next_path: Optional[str] = "/ai-pdf"
+    redirect_origin: Optional[str] = None
+
+
+class GoogleOAuthStartResponse(BaseModel):
+    authorization_url: str
+    expires_in_seconds: int = 600
+
+
+class GoogleOAuthCallbackRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=2048)
+    state: str = Field(min_length=10, max_length=512)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -63,6 +81,11 @@ class AuthTokenResponse(BaseModel):
     token_type: str = "bearer"
     expires_in_minutes: int
     user: UserProfileResponse
+
+
+class GoogleOAuthCallbackResponse(AuthTokenResponse):
+    next_path: str = "/ai-pdf"
+    is_new_user: bool = False
 
 
 class GuestSessionResponse(BaseModel):
